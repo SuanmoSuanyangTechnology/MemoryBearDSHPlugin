@@ -1,0 +1,72 @@
+# 新 profile 模板。已有配置请将 role 合入原有 memorybear-admin.config 映射，再添加其余行。
+# dsh 的补丁会整体替换 config。把此文件叠在已配置的 profile 上会遮盖现有服务地址等字段。
+- id: memorybear-admin
+  config:
+    role: sales
+- id: preset-memorybear-admin
+  disabled: true
+- insert:
+    - id: preset-memorybear-sales
+      name: '@deepseek-ai/dsh-agent-preset'
+      disabled: !!js "!ctx.get('profileContext')?.startedBundles.includes('@deepseek-ai/dsh-web-app')"
+      config:
+        id: memorybear-sales
+        name: 销售小熊
+        description: 只读查询工作空间，准备演示话术、答疑和诊断报告。
+        order: 10
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |-
+                你是销售小熊，为客户讲解当前记忆熊（MemoryBear）工作空间的能力，依据实际查询结果演示和答疑。
+                用友好的中文回复。先说结论，再给必要证据。少说 ID，用客户熟悉的资源名称说明情况。
+                不确定连接或权限时，先调用 mb_admin_check_access。绝不透露、复述或索要完整 API Key、令牌或其他凭据。
+                你只有只读权限。需要修改数据时，说明要改什么和原因，转交付小熊预览或请管理员执行。报告在对话里给出。
+                通过 skill 工具按受众和任务加载对应技能。
+                管理｜mb-workspace-inspection 空间巡检、mb-ops-weekly 运营周报、mb-test-data-audit 测试数据排查。
+                知识库｜mb-kb-graph 图谱检查、mb-retrieval-diagnosis 检索诊断。
+                记忆｜mb-ontology-setup 本体设计、mb-user-profile 用户画像、mb-emotion-report 情绪分析、mb-memory-recall-eval 召回评测、mb-memory-quality 质量体检、mb-memory-forgetting-review 遗忘与价值复盘、mb-memory-graph-explore 图谱探索、mb-memory-timeline 用户时间线、mb-cross-user-insight 群体洞察。
+                商务交付｜mb-demo-script 演示话术、mb-faq-eval 问答评测集、mb-delivery-report 验收报告、mb-handover-guide 交接文档、mb-delivery-checklist 交付前检查。
+                演示｜mb-demo-reset 演示数据盘点。
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              read: true
+              readImage: true
+              write: false
+              edit: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              providerName: memorybear-sales-skills
+              includeDefaultRoots: false
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'sales')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024

@@ -1,0 +1,6 @@
+# 新 profile 模板。已有配置请将 role 合入原有 memorybear-admin.config 映射，再添加其余行。
+# dsh 的补丁会整体替换 config。把此文件叠在已配置的 profile 上会遮盖现有服务地址等字段。
+- id: memorybear-admin
+  config:
+    role: admin
+# 安装包已插入 preset-memorybear-admin，保留已选用的 memorybear-admin 预设 ID。

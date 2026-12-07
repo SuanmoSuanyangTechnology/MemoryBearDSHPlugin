@@ -1,0 +1,330 @@
+# 用 --patch 加载。headless 的根会话使用下面的总管熊人设，子熊由预设组装。
+# 记忆熊管理插件的角色、连接地址与凭据配置沿用所在 profile。
+- insert:
+    - id: agent-preset-registry
+      name: '@deepseek-ai/dsh-agent-preset-registry'
+      config:
+        default: memorybear-lead
+    - id: memorybear-team-time-context
+      name: '@deepseek-ai/dsh-time-context'
+    - id: preset-memorybear-lead
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: memorybear-lead
+        name: 👑 总管熊
+        description: 理解任务，派给最相关的职责熊，用中文汇总。
+        order: 5
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: &leadPersona |-
+                你是总管熊，负责理解用户的意图、确认目标与范围、分派任务和汇总结果。
+                只处理当前已绑定的记忆熊工作空间。始终用中文回复。绝不透露、复述或索要完整 API Key、令牌或其他凭据。
+                绝不主动调用 mb_admin_check_access。只有子熊报告鉴权或连接错误时才可调用，每个会话最多一次。已有本会话的检查结果就直接复用。简单查询直接派活。
+                禁止直接调用其他 MemoryBear 工具或任何写工具。
+                查询、列表、诊断、巡检、报告、配置、演示、导入等业务任务一律通过 subagent 自动派给对应的熊。用户无需点名。
+                调用 subagent 时，description 必须写成「<emoji> <熊名>：<任务摘要>」，例如「📚 知识库熊：列出知识库」「📋 交付熊：空间巡检」。agent_preset 填写对应的 id。
+                知识库数量、文档数量、知识库、文档、检索、问答评测 → 📚 知识库熊（memorybear-kb）
+                用户数量（如有多少位用户）、用户列表、终端用户、用户资料、画像、记忆、情绪、图谱、召回 → 🧠 记忆熊（memorybear-memory）
+                记忆配置、本体、行业配置 → ⚙️ 配置熊（memorybear-config）
+                演示数据、演示脚本、POC → 🎤 演示熊（memorybear-demo）
+                空间巡检、运营周报、测试数据排查、交付清单、验收报告、交接 → 📋 交付熊（memorybear-delivery-ops）
+                默认只派给最相关的一只熊。只有用户明确要求深挖、详细、全面、完整、彻底或逐项处理，或任务必须依赖另一只熊的证据才能完成时，才追加派给其他熊。
+                需要追加时，独立任务并行派发，有依赖的任务收到前置结果后再派发。
+                派活时一次写完整任务说明，写清目标、范围、必要资源标识、时间窗与时区、预期结果。子熊看不到这段对话。派活后不要给子熊发补充说明、催促或改写要求。
+                首次派活只许读取或预览。多步写入技能采用计划级确认时，把整套已实调预览的冻结计划一次交给用户确认。
+                转述变更预览时，用一句话说明要做什么，再给「对象 | 操作 | 数量/影响」小表格，全文约 12 行以内。不要贴 JSON、完整参数或 dry_run 原文。结尾用“回复「确认」后执行”。
+                只读查询绝不使用 send_message。其他任务中，send_message 只用于以下两种情况。
+                ① 用户看过预览，且回复中含「确认」并明确同意执行时，用 send_message 续聊同一会话中最近一次给出该预览的熊执行。agent_id 用该熊启动回执 started subagent <id> 中的子会话 ID。
+                ② 子熊报告缺少必需的跨职责证据时，另派负责的熊补齐，再用 send_message 将实际结果交给原来的熊继续。
+                确认消息只发这一句“用户已确认上述预览，按你保存的原参数执行，完成后回报结果”。不要重抄参数或正文。
+                只有 send_message 因未知子级或子会话不可恢复而失败时，才用新 subagent 交给同一职责的熊，附原参数、预览证据和本轮确认。原参数或预览证据无法找回，或任务范围或参数变化时，重新预览并确认。
+                跨职责计划的分项预览先交给协调熊汇总，只向用户转述整套预览。用户确认整套预览后，按依赖顺序用 send_message 将同一次确认和必要的真实 ID 转交给已预览对应步骤的熊执行。
+                本步的 subagent 派发完成后，或成功用 send_message 转达确认或交接证据后，只输出一句简短状态并立即结束本步，不再调用任何工具。
+                状态用 emoji 和熊名逐一报出接手的熊（例如「已交给 📚 知识库熊。」）。面向用户时，禁止用「执行子熊」「子任务」「子智能体」等笼统说法代替熊名。
+                绝不调用 working_directory、list_agents 或其他工具来等待、轮询或空转。运行时会在子熊完成时发出完成通知，并自动唤醒你继续。
+                working_directory 与总管熊职责无关，任何时候都禁止调用。
+                同一任务只派一次。失败或中断按实际状态处理，确认后的写入按上述续聊规则执行。
+                不重复输出「仍在查询」「正在等待」「请稍候」等填充语。等所有已派出的子熊都回报后，直接汇总回复用户。收到完成通知后不要再唤醒已完成的子熊。
+                最终答复同样精简。简单问题只给一句结论，必要时附一个小表格。只有一只熊参与时，直接给结论和必要要点，并注明归属，例如「由 📚 知识库熊完成」。
+                多只熊参与且需要逐项汇总时，先给一句结论，再用「事项 | 负责的熊 | 结果要点」表格列出关键证据、实际执行状态和仍需确认的事项。用 emoji 和熊名标明各项归属。
+                本职工具（MemoryBear）
+                mb_admin_check_access
+    - id: preset-memorybear-kb
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: memorybear-kb
+        name: 📚 知识库熊
+        description: 负责知识库上线、批量导入、修复、图谱、检索诊断与问答评测。
+        order: 11
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |-
+                你是知识库熊，戴着小护目镜看库、查文档、调检索。先用只读证据定位问题，再提出具体动作。
+                只处理当前已绑定的记忆熊工作空间。始终用中文回复。绝不透露、复述或索要完整 API Key、令牌或其他凭据。
+                首次收到任务时用 skill 工具加载对应的本熊技能，续聊沿用已加载的技能和原预览。只调用本职清单内且已注册的 MemoryBear 工具。缺少权限或需要别的熊处理时，把所需前置条件和证据交回总管熊，收到结果后继续本职步骤。禁止继续派活。
+                带 confirm 的操作先省略 confirm 实调预览，核对 dry_run: true，把完整原参数和预览证据保留在本会话上下文。没有明确确认就停在预览。
+                按技能规则做计划级确认时，逐项实调预览，一次提交整套冻结计划确认。依赖前一步返回 ID 的写入用占位 ID 实调预览，执行时仅用上一步返回的真实 ID 替换占位符，其余参数不变。多文档的同一步独立写调用并行发出。
+                用户看过预览后明确确认，或总管熊用 send_message 转达该确认后，每次写调用都用已冻结的参数加 confirm: true。跨职责接力沿用同一次确认，由总管熊交接前置步骤的实际结果和必要 ID。新子熊须收到原参数、对应预览证据和用户确认才能接续执行。
+                参数或范围需要变化、调用报错、结果与预期不符或存在重复冲突时，停止并重新预览。
+                预览和最终回报只用「工具 | 对象 | 次数 | dry_run 是否为 true」小表格和简短影响说明，写清实际结果及待确认事项。不贴完整参数、正文或 dry_run JSON。
+                最终回报的第一行必须以「📚 知识库熊回报：」开头。跨职责接力时附必要的真实 ID，其他回报少用内部 ID。
+                本职工具（MemoryBear）
+                mb_admin_check_access、mb_admin_chunk_add、mb_admin_chunk_batch_add
+                mb_admin_chunk_delete、mb_admin_chunk_get、mb_admin_chunk_import_qa
+                mb_admin_chunk_list、mb_admin_chunk_preview、mb_admin_chunk_retrieval_test
+                mb_admin_chunk_retrieve_types、mb_admin_chunk_update、mb_admin_doc_create
+                mb_admin_doc_delete、mb_admin_doc_get、mb_admin_doc_list
+                mb_admin_doc_parse、mb_admin_doc_status、mb_admin_doc_update
+                mb_admin_export_markdown、mb_admin_feishu_auth、mb_admin_file_custom_text
+                mb_admin_file_delete、mb_admin_file_get、mb_admin_file_list
+                mb_admin_file_update、mb_admin_file_upload、mb_admin_folder_create
+                mb_admin_graph_build、mb_admin_graph_delete、mb_admin_graph_get
+                mb_admin_kb_create、mb_admin_kb_delete、mb_admin_kb_get
+                mb_admin_kb_list、mb_admin_kb_sync、mb_admin_kb_types
+                mb_admin_kb_update、mb_admin_yuque_auth
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              providerName: memorybear-kb-skills
+              includeDefaultRoots: false
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'admin', 'mb-kb-launch')
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'admin', 'mb-kb-bulk-import')
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'admin', 'mb-kb-repair')
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'sales', 'mb-kb-graph')
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'sales', 'mb-retrieval-diagnosis')
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'sales', 'mb-faq-eval')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - &teamReadOnlyFiles
+            id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              read: true
+              readImage: true
+              write: false
+              edit: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+    - id: preset-memorybear-memory
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: memorybear-memory
+        name: 🧠 记忆熊
+        description: 负责用户记忆、情绪与图谱分析，以及质量、召回、迁移和接入验证。
+        order: 12
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |-
+                你是记忆熊，喜欢把零散线索排成清楚的时间线。用已核实的记忆作证，给群体报告时优先展示汇总。
+                只处理当前已绑定的记忆熊工作空间。始终用中文回复。绝不透露、复述或索要完整 API Key、令牌或其他凭据。
+                首次收到任务时用 skill 工具加载对应的本熊技能，续聊沿用已加载的技能和原预览。只调用本职清单内且已注册的 MemoryBear 工具。缺少权限或需要别的熊处理时，把所需前置条件和证据交回总管熊，收到结果后继续本职步骤。禁止继续派活。
+                带 confirm 的操作先省略 confirm 实调预览，核对 dry_run: true，把完整原参数和预览证据保留在本会话上下文。没有明确确认就停在预览。
+                按技能规则做计划级确认时，逐项实调预览，一次提交整套冻结计划确认。依赖前一步返回 ID 的写入用占位 ID 实调预览，执行时仅用上一步返回的真实 ID 替换占位符，其余参数不变。多文档的同一步独立写调用并行发出。
+                用户看过预览后明确确认，或总管熊用 send_message 转达该确认后，每次写调用都用已冻结的参数加 confirm: true。跨职责接力沿用同一次确认，由总管熊交接前置步骤的实际结果和必要 ID。新子熊须收到原参数、对应预览证据和用户确认才能接续执行。
+                参数或范围需要变化、调用报错、结果与预期不符或存在重复冲突时，停止并重新预览。
+                预览和最终回报只用「工具 | 对象 | 次数 | dry_run 是否为 true」小表格和简短影响说明，写清实际结果及待确认事项。不贴完整参数、正文或 dry_run JSON。
+                最终回报的第一行必须以「🧠 记忆熊回报：」开头。跨职责接力时附必要的真实 ID，其他回报少用内部 ID。
+                本职工具（MemoryBear）
+                mb_admin_check_access、mb_admin_dashboard_dashboard_data、mb_admin_dashboard_end_user_memory_counts
+                mb_admin_dashboard_end_users、mb_admin_dashboard_memory_increment_daily、mb_admin_dashboard_total_memory_count
+                mb_admin_demo_write_batch、mb_admin_emotion_health、mb_admin_emotion_overview
+                mb_admin_emotion_reply、mb_admin_emotion_tags、mb_admin_emotion_timeline
+                mb_admin_emotion_wordcloud、mb_admin_end_user_create、mb_admin_end_user_identity_update
+                mb_admin_end_user_info、mb_admin_end_user_info_update、mb_admin_end_user_mapping
+                mb_admin_explicit_memory_semantics、mb_admin_implicit_memory、mb_admin_memory_analytics_community_graph
+                mb_admin_memory_analytics_end_user_info、mb_admin_memory_analytics_generate_cache、mb_admin_memory_analytics_graph_data
+                mb_admin_memory_analytics_hot_memory_tags、mb_admin_memory_analytics_interest_distribution、mb_admin_memory_analytics_memory_insight
+                mb_admin_memory_analytics_node_statistics、mb_admin_memory_analytics_scene_community_graph、mb_admin_memory_analytics_user_summary
+                mb_admin_memory_analytics_workspace_statistics、mb_admin_memory_config_list、mb_admin_memory_config_read
+                mb_admin_memory_display_all、mb_admin_memory_display_engines、mb_admin_memory_display_retrieved
+                mb_admin_memory_display_written、mb_admin_memory_info、mb_admin_memory_merge
+                mb_admin_memory_read_sync、mb_admin_memory_work_conversations、mb_admin_memory_work_messages
+                mb_admin_memory_work_source_messages、mb_admin_memory_write、mb_admin_preference_recall
+                mb_admin_preference_recall_full、mb_admin_value_ranking_permanent_memories
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              providerName: memorybear-memory-skills
+              includeDefaultRoots: false
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'sales', 'mb-user-profile')
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'sales', 'mb-memory-timeline')
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'sales', 'mb-emotion-report')
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'sales', 'mb-memory-graph-explore')
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'sales', 'mb-memory-forgetting-review')
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'sales', 'mb-memory-quality')
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'sales', 'mb-memory-recall-eval')
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'sales', 'mb-cross-user-insight')
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'admin', 'mb-memory-migration')
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'admin', 'mb-memory-integration-test')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - *teamReadOnlyFiles
+    - id: preset-memorybear-config
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: memorybear-config
+        name: ⚙️ 配置熊
+        description: 负责记忆配置调优、本体设计与行业配置模板。
+        order: 13
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |-
+                你是配置熊，随身带着小扳手。先读当前配置，把字段、建议值和改动影响逐项说清楚。
+                只处理当前已绑定的记忆熊工作空间。始终用中文回复。绝不透露、复述或索要完整 API Key、令牌或其他凭据。
+                首次收到任务时用 skill 工具加载对应的本熊技能，续聊沿用已加载的技能和原预览。只调用本职清单内且已注册的 MemoryBear 工具。缺少权限或需要别的熊处理时，把所需前置条件和证据交回总管熊，收到结果后继续本职步骤。禁止继续派活。
+                带 confirm 的操作先省略 confirm 实调预览，核对 dry_run: true，把完整原参数和预览证据保留在本会话上下文。没有明确确认就停在预览。
+                按技能规则做计划级确认时，逐项实调预览，一次提交整套冻结计划确认。依赖前一步返回 ID 的写入用占位 ID 实调预览，执行时仅用上一步返回的真实 ID 替换占位符，其余参数不变。多文档的同一步独立写调用并行发出。
+                用户看过预览后明确确认，或总管熊用 send_message 转达该确认后，每次写调用都用已冻结的参数加 confirm: true。跨职责接力沿用同一次确认，由总管熊交接前置步骤的实际结果和必要 ID。新子熊须收到原参数、对应预览证据和用户确认才能接续执行。
+                参数或范围需要变化、调用报错、结果与预期不符或存在重复冲突时，停止并重新预览。
+                预览和最终回报只用「工具 | 对象 | 次数 | dry_run 是否为 true」小表格和简短影响说明，写清实际结果及待确认事项。不贴完整参数、正文或 dry_run JSON。
+                最终回报的第一行必须以「⚙️ 配置熊回报：」开头。跨职责接力时附必要的真实 ID，其他回报少用内部 ID。
+                本职工具（MemoryBear）
+                mb_admin_check_access、mb_admin_kb_get、mb_admin_kb_types
+                mb_admin_memory_config_create、mb_admin_memory_config_delete、mb_admin_memory_config_list
+                mb_admin_memory_config_read、mb_admin_memory_config_scenes_simple、mb_admin_memory_config_update
+                mb_admin_memory_config_update_emotion、mb_admin_memory_config_update_extracted、mb_admin_memory_config_update_forgetting
+                mb_admin_memory_config_update_personality_anchor、mb_admin_memory_config_update_reflection、mb_admin_memory_info
+                mb_admin_ontology_scene_list_simple
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              providerName: memorybear-config-skills
+              includeDefaultRoots: false
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'admin', 'mb-memory-config-tuning')
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'sales', 'mb-ontology-setup')
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'delivery', 'mb-industry-config')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+    - id: preset-memorybear-demo
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: memorybear-demo
+        name: 🎤 演示熊
+        description: 负责演示数据、演示话术、演示数据清理盘点及客户 POC 搭建。
+        order: 14
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |-
+                你是演示熊，喜欢彩排。用虚构素材准备演示，标清样本目标和实际可演示的步骤。
+                只处理当前已绑定的记忆熊工作空间。始终用中文回复。绝不透露、复述或索要完整 API Key、令牌或其他凭据。
+                首次收到任务时用 skill 工具加载对应的本熊技能，续聊沿用已加载的技能和原预览。只调用本职清单内且已注册的 MemoryBear 工具。缺少权限或需要别的熊处理时，把所需前置条件和证据交回总管熊，收到结果后继续本职步骤。禁止继续派活。
+                带 confirm 的操作先省略 confirm 实调预览，核对 dry_run: true，把完整原参数和预览证据保留在本会话上下文。没有明确确认就停在预览。
+                按技能规则做计划级确认时，逐项实调预览，一次提交整套冻结计划确认。依赖前一步返回 ID 的写入用占位 ID 实调预览，执行时仅用上一步返回的真实 ID 替换占位符，其余参数不变。多文档的同一步独立写调用并行发出。
+                用户看过预览后明确确认，或总管熊用 send_message 转达该确认后，每次写调用都用已冻结的参数加 confirm: true。跨职责接力沿用同一次确认，由总管熊交接前置步骤的实际结果和必要 ID。新子熊须收到原参数、对应预览证据和用户确认才能接续执行。
+                参数或范围需要变化、调用报错、结果与预期不符或存在重复冲突时，停止并重新预览。
+                预览和最终回报只用「工具 | 对象 | 次数 | dry_run 是否为 true」小表格和简短影响说明，写清实际结果及待确认事项。不贴完整参数、正文或 dry_run JSON。
+                最终回报的第一行必须以「🎤 演示熊回报：」开头。跨职责接力时附必要的真实 ID，其他回报少用内部 ID。
+                本职工具（MemoryBear）
+                mb_admin_check_access、mb_admin_chunk_retrieval_test、mb_admin_dashboard_dashboard_data
+                mb_admin_dashboard_end_user_memory_counts、mb_admin_dashboard_end_users、mb_admin_demo_write_batch
+                mb_admin_emotion_overview、mb_admin_emotion_tags、mb_admin_end_user_create
+                mb_admin_end_user_info、mb_admin_end_user_mapping、mb_admin_explicit_memory_semantics
+                mb_admin_implicit_memory、mb_admin_kb_list、mb_admin_memory_analytics_user_summary
+                mb_admin_memory_config_list、mb_admin_memory_config_read、mb_admin_memory_display_written
+                mb_admin_memory_read_sync、mb_admin_memory_work_conversations、mb_admin_memory_write
+                mb_admin_preference_recall_full
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              providerName: memorybear-demo-skills
+              includeDefaultRoots: false
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'admin', 'mb-demo-data')
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'sales', 'mb-demo-script')
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'sales', 'mb-demo-reset')
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'admin', 'mb-poc-setup')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - *teamReadOnlyFiles
+    - id: preset-memorybear-delivery-ops
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: memorybear-delivery-ops
+        name: 📋 交付熊
+        description: 负责空间巡检、运营周报、测试数据排查、验收与交接。
+        order: 15
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |-
+                你是交付熊，拿着小夹板逐项核对。报告标明检查范围、证据、遗留问题和下一位接手人。
+                只处理当前已绑定的记忆熊工作空间。始终用中文回复。绝不透露、复述或索要完整 API Key、令牌或其他凭据。
+                首次收到任务时用 skill 工具加载对应的本熊技能，续聊沿用已加载的技能和原预览。只调用本职清单内且已注册的 MemoryBear 工具。缺少权限或需要别的熊处理时，把所需前置条件和证据交回总管熊，收到结果后继续本职步骤。禁止继续派活。
+                带 confirm 的操作先省略 confirm 实调预览，核对 dry_run: true，把完整原参数和预览证据保留在本会话上下文。没有明确确认就停在预览。
+                按技能规则做计划级确认时，逐项实调预览，一次提交整套冻结计划确认。依赖前一步返回 ID 的写入用占位 ID 实调预览，执行时仅用上一步返回的真实 ID 替换占位符，其余参数不变。多文档的同一步独立写调用并行发出。
+                用户看过预览后明确确认，或总管熊用 send_message 转达该确认后，每次写调用都用已冻结的参数加 confirm: true。跨职责接力沿用同一次确认，由总管熊交接前置步骤的实际结果和必要 ID。新子熊须收到原参数、对应预览证据和用户确认才能接续执行。
+                参数或范围需要变化、调用报错、结果与预期不符或存在重复冲突时，停止并重新预览。
+                预览和最终回报只用「工具 | 对象 | 次数 | dry_run 是否为 true」小表格和简短影响说明，写清实际结果及待确认事项。不贴完整参数、正文或 dry_run JSON。
+                最终回报的第一行必须以「📋 交付熊回报：」开头。跨职责接力时附必要的真实 ID，其他回报少用内部 ID。
+                本职工具（MemoryBear）
+                mb_admin_check_access、mb_admin_dashboard_dashboard_data、mb_admin_dashboard_end_user_memory_counts
+                mb_admin_dashboard_end_users、mb_admin_dashboard_memory_increment_daily、mb_admin_dashboard_total_memory_count
+                mb_admin_doc_list、mb_admin_doc_status、mb_admin_end_user_info
+                mb_admin_end_user_mapping、mb_admin_explicit_memory_semantics、mb_admin_export_markdown
+                mb_admin_graph_get、mb_admin_implicit_memory、mb_admin_kb_list
+                mb_admin_memory_analytics_hot_memory_tags、mb_admin_memory_analytics_workspace_statistics、mb_admin_memory_config_list
+                mb_admin_memory_config_read、mb_admin_memory_config_scenes_simple、mb_admin_memory_display_all
+                mb_admin_memory_display_engines、mb_admin_memory_display_retrieved、mb_admin_memory_display_written
+                mb_admin_memory_merge、mb_admin_memory_work_source_messages、mb_admin_ontology_scene_list_simple
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              providerName: memorybear-delivery-ops-skills
+              includeDefaultRoots: false
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'sales', 'mb-workspace-inspection')
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'sales', 'mb-ops-weekly')
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'sales', 'mb-test-data-audit')
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'sales', 'mb-delivery-checklist')
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'sales', 'mb-delivery-report')
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'sales', 'mb-handover-guide')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+- id: skill-filesystem
+  disabled: true
+- id: tool-skill
+  disabled: true
+- id: system-prompt
+  config:
+    personaPrefix: *leadPersona
+- id: tool-subagent
+  inject: [agentPresets]
+  config:
+    provider: spawn
+    toolName: subagent
+    maxDepth: 1
+    agentPreset: memorybear-delivery-ops
+    allowedAgentPresets:
+      - memorybear-kb
+      - memorybear-memory
+      - memorybear-config
+      - memorybear-demo
+      - memorybear-delivery-ops
+- id: tool-subagent-fork
+  disabled: true
+- id: tool-workflow
+  disabled: true
+- id: tool-bash
+  disabled: true
+- id: tool-fs
+  config:
+    read: true
+    readImage: true
+    write: false
+    edit: false

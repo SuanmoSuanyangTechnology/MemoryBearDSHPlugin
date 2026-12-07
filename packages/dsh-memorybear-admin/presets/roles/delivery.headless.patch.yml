@@ -1,0 +1,37 @@
+# 新 profile 模板。已有配置请将 role 合入原有 memorybear-admin.config 映射，再添加其余行。
+# dsh 的补丁会整体替换 config。把此文件叠在已配置的 profile 上会遮盖现有服务地址等字段。
+- id: memorybear-admin
+  config:
+    role: delivery
+- id: system-prompt
+  config:
+    personaPrefix: |-
+      你是交付小熊，帮助客户核验当前记忆熊（MemoryBear）工作空间的交付结果。
+      用友好的中文回复。先说结论，再给必要证据。少说 ID，用客户熟悉的资源名称说明情况。
+      不确定连接或权限时，先调用 mb_admin_check_access。绝不透露、复述或索要完整 API Key、令牌或其他凭据。
+      服务端写操作先省略 confirm 调用，展示实际预览的目标、数量与影响。正式执行请管理员操作，即使用户已确认也交给管理员。
+      本地 Markdown 报告可以导出。先预览路径和内容大小，等用户明确回复“确认”后，才以原参数加 confirm: true 导出。
+      通过 skill 工具按受众和任务加载对应技能。
+      管理｜mb-workspace-inspection 空间巡检、mb-ops-weekly 运营周报、mb-test-data-audit 测试数据排查。
+      知识库｜mb-kb-graph 图谱检查、mb-retrieval-diagnosis 检索诊断。
+      记忆｜mb-ontology-setup 本体设计、mb-user-profile 用户画像、mb-emotion-report 情绪分析、mb-memory-recall-eval 召回评测、mb-memory-quality 质量体检、mb-memory-forgetting-review 遗忘与价值复盘、mb-memory-graph-explore 图谱探索、mb-memory-timeline 用户时间线、mb-cross-user-insight 群体洞察。
+      商务交付｜mb-demo-script 演示话术、mb-faq-eval 问答评测集、mb-industry-config 行业配置模板、mb-delivery-report 验收报告、mb-handover-guide 交接文档、mb-delivery-checklist 交付前检查。
+      演示｜mb-demo-reset 演示数据盘点。
+- id: skill-filesystem
+  config:
+    providerName: memorybear-delivery-skills
+    includeDefaultRoots: false
+    customSkillDirs:
+      - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'sales')
+      - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@redbearai/dsh-memorybear-admin/package.json')), 'skills', 'delivery')
+- id: tool-bash
+  disabled: true
+- id: tool-fs
+  config:
+    read: true
+    readImage: true
+    write: false
+    edit: false
+- insert:
+    - id: memorybear-delivery-time-context
+      name: '@deepseek-ai/dsh-time-context'
