@@ -98,6 +98,7 @@ interface ActivityPage {
 }
 
 type PanelTab = 'overview' | 'short' | 'work' | 'personality' | 'permanent' | 'activity';
+type PanelTone = 'blue' | 'violet' | 'amber' | 'green' | 'rose' | 'cyan' | 'gold' | 'slate';
 
 const TABS: PanelTab[] = ['overview', 'short', 'work', 'personality', 'permanent', 'activity'];
 const OLD_PROFILE_FIELDS = ['alias', 'relations', 'goals', 'core_facts', 'interests', 'traits', 'beliefs_or_stances', 'anchors'] as const;
@@ -173,9 +174,9 @@ async function postAction(action: string, payload: Record<string, unknown> = {})
     return body;
 }
 
-function Section({ title, children }: { title: string; t: Translate; children: ReactNode }): ReactNode {
+function Section({ title, tone = 'slate', children }: { title: string; t: Translate; tone?: PanelTone; children: ReactNode }): ReactNode {
     return (
-        <section className="ms-panel-sec">
+        <section className="ms-panel-sec" data-tone={tone}>
             <h4 className="ms-panel-sec-title">{title}</h4>
             {children}
         </section>
@@ -189,18 +190,18 @@ function PartView<T>({ part, t, children }: { part?: Part<T>; t: Translate; chil
 }
 
 function Gate<T>({ state, t, children }: { state: SectionState<T>; t: Translate; children: (data: T & PanelBase) => ReactNode }): ReactNode {
-    if (state.loading) return <p className="ms-hint">{t('panelLoading')}</p>;
-    if (state.disabled) return <p className="ms-hint">{t('panelDisabled')}</p>;
+    if (state.loading) return <p className="ms-hint ms-loading">{t('panelLoading')}</p>;
+    if (state.disabled) return <p className="ms-hint ms-empty">{t('panelDisabled')}</p>;
     if (state.error) return <p className="ms-error">{fill(t('panelFailed'), { reason: state.error })}</p>;
     if (!state.data) return null;
     if (state.data.configured === false) {
-        return <p className="ms-hint">{fill(t('panelUnconfigured'), { missing: (state.data.missing ?? []).join(', ') || 'unknown' })}</p>;
+        return <p className="ms-hint ms-empty">{fill(t('panelUnconfigured'), { missing: (state.data.missing ?? []).join(', ') || 'unknown' })}</p>;
     }
     return <>{children(state.data)}</>;
 }
 
 function Empty({ text }: { text: string }): ReactNode {
-    return <p className="ms-hint">{text}</p>;
+    return <p className="ms-hint ms-empty">{text}</p>;
 }
 
 function ProfileView({ profile, t }: { profile: Profile | null | undefined; t: Translate }): ReactNode {
@@ -315,10 +316,10 @@ function OverviewTab({ t, nonce }: { t: Translate; nonce: number }): ReactNode {
         <Gate state={state} t={t}>
             {(data) => (
                 <>
-                    <Section title={t('panelProfile')} t={t}><PartView part={data.profile} t={t}>{(profile) => <ProfileView profile={profile} t={t} />}</PartView></Section>
-                    <Section title={t('panelAboutMe')} t={t}><PartView part={data.summary} t={t}>{(summary) => <SummaryView summary={summary} t={t} />}</PartView></Section>
-                    <Section title={t('panelMemoryInsight')} t={t}><PartView part={data.insight} t={t}>{(insight) => <InsightView insight={insight} t={t} />}</PartView></Section>
-                    <Section title={t('panelInterests')} t={t}><PartView part={data.interests} t={t}>{(interests) => <InterestsView interests={interests} t={t} />}</PartView></Section>
+                    <Section title={t('panelProfile')} tone="blue" t={t}><PartView part={data.profile} t={t}>{(profile) => <ProfileView profile={profile} t={t} />}</PartView></Section>
+                    <Section title={t('panelAboutMe')} tone="violet" t={t}><PartView part={data.summary} t={t}>{(summary) => <SummaryView summary={summary} t={t} />}</PartView></Section>
+                    <Section title={t('panelMemoryInsight')} tone="amber" t={t}><PartView part={data.insight} t={t}>{(insight) => <InsightView insight={insight} t={t} />}</PartView></Section>
+                    <Section title={t('panelInterests')} tone="green" t={t}><PartView part={data.interests} t={t}>{(interests) => <InterestsView interests={interests} t={t} />}</PartView></Section>
                 </>
             )}
         </Gate>
@@ -334,20 +335,24 @@ function ShortTab({ t, nonce }: { t: Translate; nonce: number }): ReactNode {
     return (
         <>
             <div className="ms-panel-controls">
-                {(['current', 'ended'] as const).map((value) => (
-                    <button key={value} type="button" className="ms-filter" data-active={scope === value} onClick={() => setScope(value)}>{t(`memoScope_${value}`)}</button>
-                ))}
-                {(['all', 'dated', 'undated'] as const).map((value) => (
-                    <button key={value} type="button" className="ms-filter" data-active={dateType === value} onClick={() => setDateType(value)}>{t(`memoDate_${value}`)}</button>
-                ))}
+                <div className="ms-seg" role="group">
+                    {(['current', 'ended'] as const).map((value) => (
+                        <button key={value} type="button" className="ms-filter" data-active={scope === value} onClick={() => setScope(value)}>{t(`memoScope_${value}`)}</button>
+                    ))}
+                </div>
+                <div className="ms-seg" role="group">
+                    {(['all', 'dated', 'undated'] as const).map((value) => (
+                        <button key={value} type="button" className="ms-filter" data-active={dateType === value} onClick={() => setDateType(value)}>{t(`memoDate_${value}`)}</button>
+                    ))}
+                </div>
             </div>
             <Gate state={state} t={t}>
                 {(data) => (
                     <>
-                        <Section title={t('panelShortTerm')} t={t}>
+                        <Section title={t('panelShortTerm')} tone="amber" t={t}>
                             <PartView part={data.shortTerm} t={t}>{(short) => <ShortTermView data={short} t={t} />}</PartView>
                         </Section>
-                        <Section title={t('panelMemos')} t={t}>
+                        <Section title={t('panelMemos')} tone="rose" t={t}>
                             <PartView part={data.memos} t={t}>{(memos) => <MemosView data={memos} t={t} />}</PartView>
                         </Section>
                     </>
@@ -385,10 +390,14 @@ function MemosView({ data, t }: { data: MemoPage | null | undefined; t: Translat
             {items.map((memo, index) => {
                 const status = typeof memo.status === 'string' ? memo.status : '';
                 const dates = [memo.start_date, memo.end_date].filter((value) => value !== null && value !== undefined).map(formatDate).join(' ~ ');
+                const meta = [dates, memo.is_time_unspecified ? t('panelTimeUnspecified') : ''].filter(Boolean).join(' · ');
                 return (
                     <div className="ms-card" key={String(memo.id ?? index)}>
-                        <span>{String(memo.statement ?? '')}</span>
-                        <span className="ms-sub">{status}{dates ? ` · ${dates}` : ''}{memo.is_time_unspecified ? ` · ${t('panelTimeUnspecified')}` : ''}</span>
+                        <div className="ms-row-between">
+                            <span className="ms-card-title">{String(memo.statement ?? '')}</span>
+                            {status ? <span className="ms-pill">{status}</span> : null}
+                        </div>
+                        {meta ? <span className="ms-meta">{meta}</span> : null}
                     </div>
                 );
             })}
@@ -407,10 +416,10 @@ function WorkTab({ t, nonce }: { t: Translate; nonce: number }): ReactNode {
         <Gate state={state} t={t}>
             {(data) => (
                 <>
-                    <Section title={t('panelWorkSources')} t={t}>
+                    <Section title={t('panelWorkSources')} tone="cyan" t={t}>
                         <PartView part={data.sources} t={t}>{(sources) => <WorkSourcesView sources={sources} t={t} />}</PartView>
                     </Section>
-                    <Section title={t('panelWorkConversations')} t={t}>
+                    <Section title={t('panelWorkConversations')} tone="blue" t={t}>
                         <PartView part={data.conversations} t={t}>{(page) => {
                             const items = page.items ?? [];
                             if (items.length === 0) return <Empty text={t('panelEmpty')} />;
@@ -462,9 +471,10 @@ function WorkConversationView({ id, t, nonce }: { id: string; t: Translate; nonc
                             <div className="ms-messages">
                                 {messages.slice(0, 20).map((message, index) => {
                                     const item = isObject(message) ? message : {};
+                                    const role = String(item.role ?? '');
                                     return (
-                                        <div className="ms-message" key={index}>
-                                            <span className="ms-sub">{String(item.role ?? '')}</span>
+                                        <div className="ms-message" key={index} data-role={role}>
+                                            <span className="ms-msg-role">{role}</span>
                                             <span>{display(item.content)}</span>
                                         </div>
                                     );
@@ -547,7 +557,7 @@ function PersonalityEntry({
     const deleted = entry.status === 'deleted' || entry.deleted === true;
     const pending = mode === 'pending';
     return (
-        <div className="ms-card">
+        <div className="ms-card" data-deleted={deleted ? 'true' : undefined}>
             <b>{[entry.dimension, entry.word].filter(Boolean).join(' · ') || String(entry.name ?? t('panelUntitled'))}</b>
             <label className="ms-kv">
                 <span className="ms-sub">{t('panelRule')}</span>
@@ -562,7 +572,7 @@ function PersonalityEntry({
                     <button type="button" className="ms-button" disabled={busy || !id || !rule.trim() || !scope.trim()} onClick={() => void call('personality-confirm', {
                         entry_id: id, ai_interaction_rule: rule.trim(), applicable_scope: scope.trim(),
                     })}>{t('panelConfirm')}</button>
-                    <button type="button" className="ms-reset" disabled={busy || !id || typeof entry.batch_id !== 'string' || !entry.batch_id} onClick={() => void call('personality-reject', {
+                    <button type="button" className="ms-reset ms-danger" disabled={busy || !id || typeof entry.batch_id !== 'string' || !entry.batch_id} onClick={() => void call('personality-reject', {
                         entry_id: id, batch_id: String(entry.batch_id),
                     })}>{t('panelReject')}</button>
                 </div>
@@ -577,7 +587,7 @@ function PersonalityEntry({
                                 ...(rule.trim() ? { ai_interaction_rule: rule.trim() } : {}),
                                 ...(scope.trim() ? { applicable_scope: scope.trim() } : {}),
                             })}>{t('panelSave')}</button>
-                            <button type="button" className="ms-reset" disabled={busy || !id} onClick={() => void call('personality-delete', { entry_id: id })}>{t('panelDelete')}</button>
+                            <button type="button" className="ms-reset ms-danger" disabled={busy || !id} onClick={() => void call('personality-delete', { entry_id: id })}>{t('panelDelete')}</button>
                         </>
                     )}
                 </div>
@@ -615,8 +625,8 @@ function PersonalityTab({ t, nonce, onChanged }: { t: Translate; nonce: number; 
         <Gate state={state} t={t}>
             {(data) => (
                 <>
-                    <Section title={t('panelPersonalityRules')} t={t}><PartView part={data.personality} t={t}>{(value) => <PersonalityView data={value} mode="active" t={t} onChanged={onChanged} />}</PartView></Section>
-                    <Section title={t('panelPersonalityPending')} t={t}><PartView part={data.pending} t={t}>{(value) => <PersonalityView data={value} mode="pending" t={t} onChanged={onChanged} />}</PartView></Section>
+                    <Section title={t('panelPersonalityRules')} tone="violet" t={t}><PartView part={data.personality} t={t}>{(value) => <PersonalityView data={value} mode="active" t={t} onChanged={onChanged} />}</PartView></Section>
+                    <Section title={t('panelPersonalityPending')} tone="amber" t={t}><PartView part={data.pending} t={t}>{(value) => <PersonalityView data={value} mode="pending" t={t} onChanged={onChanged} />}</PartView></Section>
                 </>
             )}
         </Gate>
@@ -650,14 +660,14 @@ function PermanentTab({ t, nonce, onChanged }: { t: Translate; nonce: number; on
                 return (
                     <>
                         {error ? <p className="ms-error">{fill(t('panelActionFailed'), { reason: error })}</p> : null}
-                        <Section title={t('panelPermanentQuota')} t={t}>
+                        <Section title={t('panelPermanentQuota')} tone="gold" t={t}>
                             <div className="ms-tiles">
                                 <div className="ms-tile"><span className="ms-sub">{t('panelPermanentUsed')}</span><b>{quota.used ?? 0}</b></div>
                                 <div className="ms-tile"><span className="ms-sub">{t('panelPermanentRemaining')}</span><b>{quota.remaining ?? 0}</b></div>
                                 <div className="ms-tile"><span className="ms-sub">{t('panelPermanentLimit')}</span><b>{quota.permanent_limit ?? 0}</b></div>
                             </div>
                         </Section>
-                        <Section title={t('panelPermanentList')} t={t}>
+                        <Section title={t('panelPermanentList')} tone="gold" t={t}>
                             {items.length === 0 ? <Empty text={t('panelEmpty')} /> : (
                                 <div className="ms-stack">
                                     {items.map((item, index) => {
@@ -666,7 +676,7 @@ function PermanentTab({ t, nonce, onChanged }: { t: Translate; nonce: number; on
                                             <div className="ms-card" key={item.id ?? index}>
                                                 <span>{properties.statement ?? ''}</span>
                                                 <span className="ms-sub">{`${t('panelValueScore')}: ${properties.value_score ?? '-'}${properties.created_at ? ` · ${formatDate(properties.created_at)}` : ''}`}</span>
-                                                <button type="button" className="ms-reset" disabled={busyId === item.id || !item.id} onClick={() => void unmark(item.id)}>
+                                                <button type="button" className="ms-reset ms-danger" disabled={busyId === item.id || !item.id} onClick={() => void unmark(item.id)}>
                                                     {t('panelUnmark')}
                                                 </button>
                                             </div>
@@ -690,9 +700,9 @@ function ActivityTab({ t, nonce }: { t: Translate; nonce: number }): ReactNode {
                 const items = data.activity?.items ?? [];
                 if (items.length === 0) return <Empty text={t('panelEmpty')} />;
                 return (
-                    <div className="ms-stack">
+                    <div className="ms-stack ms-activity-list">
                         {items.map((item, index) => (
-                            <div className="ms-card" key={item.id ?? index}>
+                            <div className="ms-card ms-activity" key={item.id ?? index}>
                                 <b>{[item.name, item.search_mode].filter(Boolean).join(' · ') || item.query || item.engine_type || item.memory_type || t('panelUntitled')}</b>
                                 {item.content ? <span className="ms-body">{item.content}</span> : null}
                                 {item.occurred_at ? <span className="ms-sub">{formatDate(item.occurred_at)}</span> : null}
