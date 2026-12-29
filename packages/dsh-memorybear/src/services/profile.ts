@@ -32,6 +32,29 @@ export interface ReadSyncData {
     [key: string]: unknown;
 }
 
+/** One `meta` answer split into text, known fields and other tag sections. */
+export interface ParsedProfileSections {
+    /** Text outside every tag, whitespace collapsed. */
+    rest: string;
+    /** Known PROFILE_FIELDS sections, keyed by their underscore field name. */
+    sections: Record<string, string[]>;
+    /** Sections whose tag is not a PROFILE_FIELDS key, in first-seen order. */
+    extras: Array<{ key: string; items: string[] }>;
+}
+
+/** Normalise an inline tag name: the server writes `core-facts`, we key `core_facts`. */
+function tagKey(tag: string): string {
+    return tag.trim().toLowerCase().replace(/-/g, '_');
+}
+
+/** Human label for a section that has no entry in PROFILE_FIELDS. */
+function sectionLabel(key: string): string {
+    const known = PROFILE_FIELDS.find(([field]) => field === key)?.[1];
+    if (known) return known;
+    const text = key.replace(/_/g, ' ').trim();
+    return text ? text.charAt(0).toUpperCase() + text.slice(1) : key;
+}
+
 /** Render one profile field value (string or object) as a single line. */
 function profileItem(item: unknown): string {
     return typeof item === 'string' ? item : JSON.stringify(item);
@@ -60,20 +83,35 @@ function timelineItems(body: string): string[] {
 /**
  * Split the `meta` answer text into its `<field>...</field>` sections.
  *
- * The server renders profile fields inline, e.g.
- * `<event_timeline>[2026-01-23|2026-01-23] desc|title|category|code；...</event_timeline>`
- * and `<interests>['a', 'b']</interests>`. Known PROFILE_FIELDS sections become
- * item lists; whatever text is left outside the tags is returned as `rest`.
+ * The server renders profile fields inline with hyphenated or underscored tag
+ * names, e.g. `<core-facts>['a', 'b']</core-facts>` and
+ * `<event_timeline>[2026-01-23|2026-01-23] desc|title|category|code；...</event_timeline>`.
+ * Known PROFILE_FIELDS sections become item lists, unknown tag sections go to
+ * `extras`, and whatever text is left outside the tags is returned as `rest`.
+ * No XML tags survive in any returned text.
  */
-export function parseProfileSections(text: string): { rest: string; sections: Record<string, string[]> } {
+export function parseProfileSections(text: string): ParsedProfileSections {
     const sections: Record<string, string[]> = {};
+    const extras: Array<{ key: string; items: string[] }> = [];
     const known = new Set<string>(PROFILE_FIELDS.map(([key]) => key));
-    const rest = String(text ?? '').replace(/<([a-z_]+)>([\s\S]*?)<\/\1>/g, (whole, key: string, body: string) => {
-        if (!known.has(key)) return whole;
-        sections[key] = key === 'event_timeline' ? timelineItems(body) : listItems(body);
+    const source = String(text ?? '').replace(/<\/?user-info>/gi, '');
+    const rest = source.replace(/<([a-zA-Z][\w-]*)>([\s\S]*?)<\/\1>/g, (_whole, rawTag: string, body: string) => {
+        const key = tagKey(rawTag);
+        if (!key) return '';
+        const items = key === 'event_timeline' ? timelineItems(body) : listItems(body);
+        if (known.has(key)) {
+            sections[key] = items;
+        } else {
+            const existing = extras.find((entry) => entry.key === key);
+            if (existing) {
+                for (const item of items) if (!existing.items.includes(item)) existing.items.push(item);
+            } else {
+                extras.push({ key, items });
+            }
+        }
         return ' ';
-    }).replace(/\s+/g, ' ').trim();
-    return { rest, sections };
+    }).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    return { rest, sections, extras };
 }
 
 function intermediateEntities(data: ReadSyncData): Array<Record<string, unknown>> {
@@ -91,48 +129,59 @@ function intermediateEntities(data: ReadSyncData): Array<Record<string, unknown>
  */
 export function profileEntity(data: ReadSyncData): ProfileEntity | undefined {
     const answer = typeof data?.answer === 'string' ? data.answer : '';
-    const { rest, sections } = parseProfileSections(answer.replace(/<\/?user-info>/g, ''));
-    const fields: ProfileEntity['fields'] = [];
+    const { rest, sections } = parseProfileSections(answer);
+    const values = new Map<string, string[]>();
+    const add = (key: string, items: string[]): void => {
+        if (items.length === 0) return;
+        const list = values.get(key) ?? [];
+        for (const item of items) if (!list.includes(item)) list.push(item);
+        values.set(key, list);
+    };
     let description = '';
     for (const entity of intermediateEntities(data)) {
-        for (const [key, label] of PROFILE_FIELDS) {
-            const values = Array.isArray(entity[key]) ? (entity[key] as unknown[]).filter(Boolean) : [];
-            if (values.length > 0) fields.push({ key, label, items: values.map(profileItem) });
+        for (const [key] of PROFILE_FIELDS) {
+            const raw = entity[key];
+            add(key, Array.isArray(raw) ? raw.filter(Boolean).map(profileItem) : []);
         }
         if (!description && typeof entity.description === 'string') description = entity.description.trim();
-        if (fields.length > 0) break;
     }
-    // Fields only present as `<key>...</key>` sections of the answer text.
-    for (const [key, label] of PROFILE_FIELDS) {
-        if (!fields.some((field) => field.key === key) && sections[key]?.length) {
-            fields.push({ key, label, items: sections[key]! });
-        }
-    }
-    fields.sort((a, b) => PROFILE_FIELDS.findIndex(([key]) => key === a.key) - PROFILE_FIELDS.findIndex(([key]) => key === b.key));
+    // Values only present as `<key>...</key>` sections of the answer text.
+    for (const [key] of PROFILE_FIELDS) add(key, sections[key] ?? []);
+    const fields = PROFILE_FIELDS
+        .filter(([key]) => (values.get(key)?.length ?? 0) > 0)
+        .map(([key, label]) => ({ key, label, items: values.get(key)! }));
     return rest || fields.length > 0 || description ? { summary: rest, fields, description } : undefined;
 }
 
 /**
  * Turn a `meta` read/sync payload into the text injected at session start.
  *
- * `data.answer` is a `<user-info>` block that is empty until the server has
- * built a profile; the entity's `description` and structured fields live in
- * `intermediate_outputs[].data`, so both are read.
+ * The server's `answer` is a `<user-info>` block of inline XML sections and
+ * `intermediate_outputs[].data` carries the same structured fields plus the
+ * `description`. Both are read, values are de-duplicated (intermediate first,
+ * then answer-only items), and no inline XML tag is passed to the model.
  */
 export function renderProfile(data: ReadSyncData): string {
-    const lines: string[] = [];
+    const profile = profileEntity(data) ?? { summary: '', fields: [], description: '' };
     const answer = typeof data?.answer === 'string' ? data.answer : '';
-    const info = answer.replace(/<\/?user-info>/g, '').trim();
-    if (info) lines.push(info);
-    for (const entity of intermediateEntities(data)) {
-        for (const [key, label] of PROFILE_FIELDS) {
-            const values = Array.isArray(entity[key]) ? (entity[key] as unknown[]).filter(Boolean) : [];
-            if (values.length > 0) lines.push(`${label}:\n${values.map((value) => `- ${profileItem(value)}`).join('\n')}`);
-        }
-        const description = typeof entity.description === 'string' ? entity.description.trim() : '';
-        if (description) {
-            lines.push(`Description:\n${description.split('；').map((line) => `- ${line.trim()}`).filter((line) => line !== '-').join('\n')}`);
-        }
+    const { extras } = parseProfileSections(answer);
+    const lines: string[] = [];
+    if (profile.summary) lines.push(profile.summary);
+    const shown = new Set<string>();
+    for (const field of profile.fields) {
+        for (const item of field.items) shown.add(item);
+        lines.push(`${field.label}:\n${field.items.map((item) => `- ${item}`).join('\n')}`);
+    }
+    // Inline sections that aren't PROFILE_FIELDS (e.g. aliases-name) still
+    // carry profile data; render them cleanly unless every value is already shown.
+    for (const extra of extras) {
+        const items = extra.items.filter((item) => !shown.has(item));
+        if (items.length === 0) continue;
+        for (const item of items) shown.add(item);
+        lines.push(`${sectionLabel(extra.key)}:\n${items.map((item) => `- ${item}`).join('\n')}`);
+    }
+    if (profile.description) {
+        lines.push(`Description:\n${profile.description.split('；').map((line) => `- ${line.trim()}`).filter((line) => line !== '-').join('\n')}`);
     }
     return lines.join('\n\n');
 }

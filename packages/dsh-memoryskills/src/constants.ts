@@ -24,11 +24,21 @@ export const DEFAULT_PORTAL = 'https://memoryskills.redbearai.com';
 /** MemorySkills rejects longer write messages. */
 export const WRITE_MAX_CHARS = 8_000;
 
+/** Which user attachments are written to MemorySkills. */
+export const ATTACHMENT_MODES = ['none', 'images', 'all'] as const;
+export type AttachmentMode = (typeof ATTACHMENT_MODES)[number];
+
+/** MemorySkills accepts at most this many files per write call. */
+export const MAX_FILES_PER_WRITE = 8;
+
 /** Section name that marks the injected profile message. */
 export const PROFILE_SECTION = `${NAME}/profile`;
 
-/** Notify-only update status route on dsh's shared API channel. */
-export const UPDATE_PATH = '/api/memoryskills/update';
+/** Memory panel and quota route on dsh's shared API channel. */
+export const INSIGHTS_PATH = '/api/memoryskills/insights';
+
+/** Write actions route for personality rules and permanent-memory changes. */
+export const ACTIONS_PATH = '/api/memoryskills/actions';
 
 /** Plugin version reported to the MCP server. */
 export const CLIENT_VERSION = '0.1.0';

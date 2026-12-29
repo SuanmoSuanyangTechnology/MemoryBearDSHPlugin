@@ -35,7 +35,8 @@
     "cordis.patch.yml"
   ],
   "engines": {
-    "node": ">=22.19.0"
+    "node": ">=22.19.0",
+    "dsh": "^0.4.0-rc.1"
   },
   "license": "Apache-2.0",
   "keywords": [

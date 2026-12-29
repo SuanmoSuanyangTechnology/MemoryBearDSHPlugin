@@ -44,7 +44,7 @@ export function installRecall({ ctx, getConfig, client, isToolRegistered }: Reca
         let profileDue = false;
         if (cfg.profile) {
             try {
-                profileDue = !hasProfileMessage(agent.session, NAME, PROFILE_SECTION);
+                profileDue = !(await hasProfileMessage(agent.session, NAME, PROFILE_SECTION));
             } catch (error) {
                 ctx.logger.warn(`[${NAME}] profile history scan failed: ${errorText(error)}`);
             }

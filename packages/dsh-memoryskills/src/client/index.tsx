@@ -4,21 +4,25 @@
  *
  * @module dsh-memoryskills/client
  */
-import { ConfigController, fieldNamesOf, refreshSettingsNamespace, type ClientContext } from '@redbearai/dsh-memory-core/client';
+import { ConfigController, fieldNamesOf, refreshSettingsNamespace } from '@redbearai/dsh-memory-core/client';
 import { DEFAULT_KEY_REF, NS, PKG, SETTINGS_NS } from './constants.js';
 import { FIELDS } from './form-schema.js';
 import { en, zh } from './locale/index.js';
 import { makePage } from './page.js';
+import { applyPanel } from './panel.js';
 import { installStyles } from './styles.js';
+import type { MemorySkillsClientContext } from './types.js';
 
 installStyles();
 
 /** Required client services. */
-export const inject = ['slots', 'locale', 'remote', 'remote.credentials', 'remote.settings', 'configForms'];
+export const inject = ['slots', 'locale', 'remote', 'remote:credentials', 'remote:settings', 'configForms'];
 
 /** Register the dictionaries and this bundle's configuration page. */
-export function apply(ctx: ClientContext): void {
+export function apply(ctx: MemorySkillsClientContext): void {
     ctx.effect(() => ctx.locale.register(NS, { zh, en }), `${PKG}: dictionaries`);
+    // Optional: the right sidebar exists only in compositions that mount it.
+    ctx.inject(['sidebarRightTabs'], (panelCtx) => applyPanel(panelCtx));
     const controller = new ConfigController(
         ctx,
         ctx.configForms.get(SETTINGS_NS),
