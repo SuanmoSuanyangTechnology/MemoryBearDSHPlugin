@@ -17,7 +17,7 @@ import type {
     ToolRegistration,
     ToolsService,
 } from '@redbearai/dsh-memory-core';
-import { INSIGHTS_PATH, UPDATE_PATH } from '../src/constants.js';
+import { INSIGHTS_PATH } from '../src/constants.js';
 import { API_PATHS } from '../src/services/api.js';
 import { apply } from '../src/index.js';
 import { fileKind } from '../src/services/payloads.js';
@@ -58,7 +58,7 @@ function fakeHost(user: FakeHostOptions = {}): FakeHost {
     const handlers = new Map<string, (...args: any[]) => any>();
     const effects: Array<() => void> = [];
     const warnings: string[] = [];
-    const entry = { updateCheck: false, baseURL: mock.url, endUserId: 'u-1', apiKeyEnv: 'MB_TEST_KEY', ...user.base };
+    const entry = { baseURL: mock.url, endUserId: 'u-1', apiKeyEnv: 'MB_TEST_KEY', ...user.base };
     let values!: ConfigSnapshot;
     // Stand-in for the dsh 0.2 Loader: the profile entry is validated by the
     // schema, then each live field is a stable `{ get() }` reference whose
@@ -123,7 +123,7 @@ function fakeHost(user: FakeHostOptions = {}): FakeHost {
         },
     } as unknown as PluginContext;
     apply(ctx, config);
-    const session: Session = { id: 's-1', header: {}, eventAt: () => undefined };
+    const session: Session = { id: 's-1', header: {}, readEvents: async () => [] };
     let time = Date.parse('2026-10-14T03:00:00Z');
     const emit = (type: string, data?: unknown) => {
         handlers.get('session/event')!(session, { type, data, time: (time += 1000) });
@@ -153,7 +153,7 @@ function fakeHost(user: FakeHostOptions = {}): FakeHost {
          */
         async preStep(text, history = []) {
             const message = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text }] };
-            const withLog = { ...session, seq: history.length, eventAt: (index: number) => history[index] };
+            const withLog = { ...session, readEvents: async () => history };
             return handlers.get('agent/pre-step')!(
                 { agent: { session: withLog }, step: 1, signal: new AbortController().signal },
                 async () => ({ kind: 'continue', messages: [message] }),
@@ -389,10 +389,6 @@ test('insights route: profile, emotion overview/timeline/tags with browser time 
     const host = fakeHost({ connection: true });
     const route = host.route(INSIGHTS_PATH);
     assert.ok(route, 'route registered when connection is present');
-    const updateRoute = host.route(UPDATE_PATH);
-    assert.ok(updateRoute, 'update route registered when connection is present');
-    const update = await (await updateRoute.fetch(new Request('http://127.0.0.1/x'))).json() as { enabled: boolean };
-    assert.equal(update.enabled, false, 'update check is disabled in this fake profile');
     assert.deepEqual(route.methods, ['GET']);
     const res = await route.fetch(new Request(`http://127.0.0.1${INSIGHTS_PATH}?tz=Asia/Shanghai`));
     assert.equal(res.status, 200);
@@ -459,6 +455,27 @@ test('preferences: per-turn recall with other_id lookup and prior-turn context',
     host.setUser({ recall: false, profile: false, preferenceMode: 'off' });
     await host.preStep('再帮我安装依赖');
     assert.equal(mock.requests.length, 0);
+});
+
+test('missing other_id: preferences are skipped and the directory is looked up once', async () => {
+    const bare = await startMockMemoryBear({ omitOtherId: true });
+    try {
+        const host = fakeHost({
+            base: { baseURL: bare.url },
+            layer: { recall: false, profile: false, preferenceMode: 'auto' },
+        });
+        const lookups = () => bare.requests.filter((request) => request.path?.includes('/dashboard/end_users'));
+        const first = await host.preStep('帮我安装这个项目的依赖');
+        assert.equal(first.messages.length, 1, 'no preference message is injected');
+        assert.equal(lookups().length, 1, 'one directory lookup on the first turn');
+        const second = await host.preStep('今天天气怎么样');
+        assert.equal(second.messages.length, 1);
+        assert.equal(lookups().length, 1, 'the miss is cached, so the next turn does not look it up again');
+        assert.equal(bare.requests.filter((request) => request.path?.includes('/v1/memory/preference/recall')).length, 0);
+        assert.equal(host.warnings.filter((warning) => warning.includes('preference recall failed')).length, 0);
+    } finally {
+        await bare.close();
+    }
 });
 
 test('memory_preferences tool: task-routed lookup, only in tool mode, independent of memory_search', async () => {

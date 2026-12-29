@@ -4,9 +4,9 @@
  * @module dsh-memoryskills/client/page
  */
 import { useEffect, useState, useSyncExternalStore, type ChangeEvent, type ReactNode } from 'react';
-import { copyText, fill, loadUpdateStatus, updateCommand, type ConfigController, type PageComponent, type PageProps, type UpdateStatus } from '@redbearai/dsh-memory-core/client';
+import { fill, type ConfigController, type PageComponent, type PageProps } from '@redbearai/dsh-memory-core/client';
 import { Checkbox, Field, SwitchField, TextInput } from './components/form.js';
-import { DEFAULT_PORTAL, PKG, UPDATE_PATH } from './constants.js';
+import { DEFAULT_PORTAL, INSIGHTS_PATH } from './constants.js';
 import { FIELDS, SEARCH_MODES } from './form-schema.js';
 import { loginURL } from './utils.js';
 
@@ -20,20 +20,21 @@ function credentialHint(s: ReturnType<ConfigController<typeof FIELDS>['getSnapsh
     ].join(' ');
 }
 
-function useUpdateStatus(path: string | undefined): UpdateStatus | undefined {
-    const [status, setStatus] = useState<UpdateStatus>();
-    useEffect(() => {
-        if (path === undefined) {
-            setStatus(undefined);
-            return;
-        }
-        const controller = new AbortController();
-        void loadUpdateStatus(path, controller.signal).then((next) => {
-            if (!controller.signal.aborted) setStatus(next);
-        });
-        return () => controller.abort();
-    }, [path]);
-    return status;
+interface QuotaSnapshot {
+    total?: number;
+    base?: number;
+    purchased?: number;
+    used?: number;
+    available?: number;
+    usage_percent?: number;
+    status?: string;
+}
+
+interface QuotaState {
+    loading: boolean;
+    data?: QuotaSnapshot;
+    error?: string;
+    missing?: string[];
 }
 
 /** Build the page component for one controller instance. */
@@ -41,17 +42,42 @@ export function makePage(controller: ConfigController<typeof FIELDS>): PageCompo
     return function MemorySkillsConfig({ t, view }: PageProps): ReactNode {
         const s = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
         const f = s.fields;
-        const update = useUpdateStatus(view !== 'summary' && s.available && f.updateCheck.text ? UPDATE_PATH : undefined);
-        const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
+        const [quotaNonce, setQuotaNonce] = useState(0);
+        const [quota, setQuota] = useState<QuotaState>({ loading: false });
+        const credentialConfigured = s.credential.configured;
+        const credentialRef = s.credential.ref;
         useEffect(() => {
-            if (copyState === 'idle') return;
-            const timer = setTimeout(() => setCopyState('idle'), 2_000);
-            return () => clearTimeout(timer);
-        }, [copyState]);
-        const copyUpdate = async (): Promise<void> => {
-            if (update?.latest === undefined) return;
-            setCopyState(await copyText(updateCommand(PKG, update.latest)) ? 'copied' : 'failed');
-        };
+            if (!credentialConfigured) {
+                setQuota({ loading: false });
+                return;
+            }
+            const abort = new AbortController();
+            setQuota((current) => ({ ...current, loading: true, error: undefined }));
+            const load = async (): Promise<void> => {
+                try {
+                    const response = await fetch(`${INSIGHTS_PATH}?section=quota`, { credentials: 'same-origin', signal: abort.signal });
+                    if (response.status === 404) {
+                        setQuota({ loading: false, error: 'disabled' });
+                        return;
+                    }
+                    const body = await response.json().catch(() => undefined) as {
+                        configured?: boolean; missing?: string[]; quota?: QuotaSnapshot; error?: string;
+                    } | undefined;
+                    if (!response.ok) throw new Error(body?.error ?? `HTTP ${response.status}`);
+                    if (body?.configured === false) {
+                        setQuota({ loading: false, missing: body.missing ?? [] });
+                        return;
+                    }
+                    setQuota({ loading: false, data: body?.quota });
+                } catch (error) {
+                    if (!abort.signal.aborted) {
+                        setQuota({ loading: false, error: String(error instanceof Error ? error.message : error) });
+                    }
+                }
+            };
+            void load();
+            return () => abort.abort();
+        }, [credentialConfigured, credentialRef, quotaNonce]);
         // Leaving the page drops staged edits, like the official pages.
         useEffect(() => () => controller.discard(), []);
         if (view === 'summary') return t('summary');
@@ -61,20 +87,10 @@ export function makePage(controller: ConfigController<typeof FIELDS>): PageCompo
         const mode = f.writeMode.text || 'batch';
         const cred = s.credential;
         const keyLocked = cred.configured && !cred.writable;
+        const attachmentMode = f.attachments.text || 'images';
         return (
             <div className="ms-cfg">
                 {!s.writable ? <p className="ms-hint">{t('readOnly')}</p> : null}
-                {update?.available && update.latest ? (
-                    <div className="ms-update" role="status">
-                        <span>
-                            <strong>{fill(t('updateAvailable'), { latest: update.latest, current: update.current })}</strong>{' '}
-                            {fill(t('updateAction'), { spec: update.spec ?? update.latest })}
-                        </span>
-                        <button type="button" className="ms-copy" title={t('updateProfileHint')} onClick={() => void copyUpdate()}>
-                            {copyState === 'copied' ? t('copied') : copyState === 'failed' ? t('copyFailed') : t('copyUpdateCommand')}
-                        </button>
-                    </div>
-                ) : null}
                 <section className="ms-group">
                     <h4 className="ms-group-title">{t('connection')}</h4>
                     <Field
@@ -113,6 +129,33 @@ export function makePage(controller: ConfigController<typeof FIELDS>): PageCompo
                         />
                     </Field>
                     <a className="ms-link" href={loginURL(f.portalURL.text)} target="_blank" rel="noopener noreferrer">{t('login')}</a>
+                </section>
+                <section className="ms-group">
+                    <div className="ms-quota-head">
+                        <h4 className="ms-group-title">{t('quotaTitle')}</h4>
+                        <button type="button" className="ms-reset" disabled={quota.loading || !credentialConfigured} onClick={() => setQuotaNonce((value) => value + 1)}>
+                            {t('quotaRefresh')}
+                        </button>
+                    </div>
+                    {!credentialConfigured ? <p className="ms-hint">{t('quotaUnavailable')}</p>
+                        : quota.loading ? <p className="ms-hint">{t('loading')}</p>
+                            : quota.missing?.length ? <p className="ms-hint">{fill(t('quotaMissing'), { missing: quota.missing.join(', ') })}</p>
+                                : quota.error ? <p className="ms-error">{fill(t('quotaFailed'), { reason: quota.error })}</p>
+                                    : quota.data ? (
+                                        <div className="ms-quota-card">
+                                            <div className="ms-quota-main">
+                                                <b>{quota.data.available ?? 0}</b>
+                                                <span>{fill(t('quotaAvailableOf'), { total: quota.data.total ?? 0 })}</span>
+                                            </div>
+                                            <p className="ms-hint">
+                                                {fill(t('quotaUsed'), {
+                                                    used: quota.data.used ?? 0,
+                                                    base: quota.data.base ?? 0,
+                                                    purchased: quota.data.purchased ?? 0,
+                                                })}
+                                            </p>
+                                        </div>
+                                    ) : <p className="ms-hint">{t('quotaEmpty')}</p>}
                 </section>
                 <section className="ms-group">
                     <h4 className="ms-group-title">{t('recallGroup')}</h4>
@@ -219,8 +262,42 @@ export function makePage(controller: ConfigController<typeof FIELDS>): PageCompo
                     ) : null}
                 </section>
                 <section className="ms-group">
-                    <h4 className="ms-group-title">{t('updateGroup')}</h4>
-                    <SwitchField id="ms-update-check" field="updateCheck" label={t('updateCheck')} hint={t('updateCheckHint')} fields={f} disabled={disabled} t={t} controller={controller} />
+                    <h4 className="ms-group-title">{t('attachmentGroup')}</h4>
+                    <Field
+                        id="ms-attachments"
+                        label={t('attachments')}
+                        hint={t(`attachHint_${attachmentMode}`)}
+                        state={f.attachments}
+                        disabled={disabled}
+                        t={t}
+                        onReset={() => controller.reset('attachments')}
+                    >
+                        <select
+                            id="ms-attachments"
+                            className="ms-input"
+                            value={attachmentMode}
+                            disabled={disabled}
+                            onChange={(event: ChangeEvent<HTMLSelectElement>) => controller.edit('attachments', event.target.value)}
+                        >
+                            {FIELDS.attachments.options.map((name) => <option key={name} value={name}>{t(`attach_${name}`)}</option>)}
+                        </select>
+                    </Field>
+                    <Field
+                        id="ms-max-attachment"
+                        label={t('maxAttachmentMB')}
+                        hint={t('maxAttachmentMBHint')}
+                        state={f.maxAttachmentMB}
+                        disabled={disabled}
+                        t={t}
+                        error={fill(t('invalid'), { min: 0.1 })}
+                        onReset={() => controller.reset('maxAttachmentMB')}
+                    >
+                        <TextInput id="ms-max-attachment" state={f.maxAttachmentMB} disabled={disabled} onEdit={(value) => controller.edit('maxAttachmentMB', value)} inputMode="decimal" />
+                    </Field>
+                </section>
+                <section className="ms-group">
+                    <h4 className="ms-group-title">{t('panelGroup')}</h4>
+                    <SwitchField id="ms-panel" field="panel" label={t('panelSwitch')} hint={t('panelSwitchHint')} fields={f} disabled={disabled} t={t} controller={controller} />
                 </section>
                 <div className="ms-actions">
                     <button

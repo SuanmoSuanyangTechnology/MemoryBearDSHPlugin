@@ -18,8 +18,14 @@ export const DEFAULT_KEY_REF = 'MEMORYSKILLS_API_KEY';
 /** Portal used when the field is empty (`DEFAULT_PORTAL` in the Host half). */
 export const DEFAULT_PORTAL = 'https://memoryskills.redbearai.com';
 
-/** Host route that exposes the notify-only update status. */
-export { UPDATE_PATH } from '../constants.js';
-
 /** Stylesheet id, also the dedupe key. */
 export const STYLE_ID = `${PKG}/config.css`;
+
+/** Right-sidebar tab type id; also the slot key its body registers under. */
+export const PANEL_ID = `${PKG}/panel`;
+
+/** Host route exposing the read-only memory panel and write-quota views. */
+export { INSIGHTS_PATH } from '../constants.js';
+
+/** Host route for MemorySkills write actions from the panel. */
+export { ACTIONS_PATH } from '../constants.js';

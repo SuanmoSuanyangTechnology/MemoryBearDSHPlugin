@@ -1,0 +1,751 @@
+/**
+ * Right-sidebar 记忆 tab: read-only profile, short-term memory, working
+ * memory, personality rules, permanent memories and memory activity.
+ *
+ * @module dsh-memoryskills/client/panel
+ */
+import { useEffect, useState, type ReactNode } from 'react';
+import { fill, type Translate } from '@redbearai/dsh-memory-core/client';
+import { ACTIONS_PATH, INSIGHTS_PATH, NS, PANEL_ID, PKG } from './constants.js';
+import type { MemorySkillsPanelContext } from './types.js';
+
+type Part<T> = { ok: true; data: T } | { ok: false; error: string };
+
+interface PanelBase {
+    configured?: boolean;
+    missing?: string[];
+}
+
+interface SectionState<T> {
+    loading: boolean;
+    data?: T & PanelBase;
+    error?: string;
+    disabled?: boolean;
+}
+
+interface Profile {
+    other_name?: string;
+    meta_data?: Record<string, unknown>;
+    updated_at?: number;
+}
+
+interface Summary {
+    user_summary?: string;
+    personality?: string;
+    core_values?: string;
+    one_sentence?: string;
+    tags?: string[];
+}
+
+interface Insight {
+    memory_insight?: string;
+    key_findings?: string[];
+    behavior_pattern?: string;
+    growth_trajectory?: string;
+}
+
+interface ShortTermData {
+    short_term?: Array<{ message?: string; answer?: string | null; retrieval?: unknown }>;
+    entity?: number;
+    retrieval_number?: number;
+    long_term_number?: number;
+}
+
+interface MemoPage {
+    items?: Array<Record<string, unknown>>;
+    counts?: Record<string, unknown>;
+}
+
+interface WorkConversation {
+    id?: string;
+    title?: string;
+    type?: string;
+    created_at?: number;
+    updated_at?: number;
+}
+
+interface WorkConversationPage {
+    items?: WorkConversation[];
+    page?: { page?: number; pagesize?: number; total?: number; hasnext?: boolean };
+}
+
+interface WorkDetail {
+    theme?: string;
+    summary?: string;
+    question?: string[];
+    takeaways?: string[];
+    info_score?: number;
+}
+
+interface PermanentList {
+    quota?: { total_memory_limit?: number; permanent_limit?: number; used?: number; remaining?: number };
+    items?: Array<{ id?: string; properties?: { statement?: string; is_permanent?: boolean; value_score?: number; created_at?: number } }>;
+}
+
+interface ActivityItem {
+    id?: string;
+    memory_type?: string;
+    engine_type?: string;
+    name?: string;
+    content?: string;
+    query?: string;
+    search_mode?: string;
+    occurred_at?: number;
+}
+
+interface ActivityPage {
+    items?: ActivityItem[];
+}
+
+type PanelTab = 'overview' | 'short' | 'work' | 'personality' | 'permanent' | 'activity';
+
+const TABS: PanelTab[] = ['overview', 'short', 'work', 'personality', 'permanent', 'activity'];
+const OLD_PROFILE_FIELDS = ['alias', 'relations', 'goals', 'core_facts', 'interests', 'traits', 'beliefs_or_stances', 'anchors'] as const;
+const NEW_PROFILE_FIELDS = ['name', 'age', 'from', 'residence', 'education', 'occupation', 'family', 'religion_or_politics', 'health', 'person', 'group', 'object', 'pet'] as const;
+
+function isObject(value: unknown): value is Record<string, unknown> {
+    return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function display(value: unknown): string {
+    if (value === null || value === undefined) return '';
+    if (Array.isArray(value)) return value.map((item) => String(item)).filter(Boolean).join(', ');
+    if (typeof value === 'object') return JSON.stringify(value);
+    return String(value);
+}
+
+function hasValue(value: unknown): boolean {
+    return Array.isArray(value) ? value.length > 0 : Boolean(value);
+}
+
+function formatDate(value: unknown): string {
+    const number = Number(value);
+    if (Number.isFinite(number) && number > 0) {
+        const date = new Date(number < 10_000_000_000 ? number * 1000 : number);
+        return date.toLocaleString();
+    }
+    return value === null || value === undefined ? '' : String(value);
+}
+
+function useSection<T>(section: string, params: Record<string, string | number | undefined>, nonce: number): SectionState<T> {
+    const [state, setState] = useState<SectionState<T>>({ loading: true });
+    const queryKey = JSON.stringify({ section, params });
+    useEffect(() => {
+        const controller = new AbortController();
+        setState((current) => ({ ...current, loading: true, error: undefined }));
+        const sp = new URLSearchParams({ section });
+        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+        if (tz) sp.set('tz', tz);
+        for (const [key, value] of Object.entries(params)) {
+            if (value !== undefined) sp.set(key, String(value));
+        }
+        const load = async (): Promise<void> => {
+            try {
+                const res = await fetch(`${INSIGHTS_PATH}?${sp.toString()}`, { credentials: 'same-origin', signal: controller.signal });
+                if (res.status === 404) {
+                    setState({ loading: false, disabled: true });
+                    return;
+                }
+                const body = await res.json().catch(() => undefined) as (T & PanelBase & { error?: string }) | undefined;
+                if (!res.ok) throw new Error(body?.error ?? `HTTP ${res.status}`);
+                setState({ loading: false, data: body });
+            } catch (error) {
+                if (!controller.signal.aborted) {
+                    setState({ loading: false, error: String(error instanceof Error ? error.message : error) });
+                }
+            }
+        };
+        void load();
+        return () => controller.abort();
+    }, [queryKey, nonce]);
+    return state;
+}
+
+async function postAction(action: string, payload: Record<string, unknown> = {}): Promise<unknown> {
+    const response = await fetch(ACTIONS_PATH, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, ...payload }),
+    });
+    const body = await response.json().catch(() => undefined) as { ok?: boolean; error?: string } | undefined;
+    if (!response.ok || body?.ok === false) throw new Error(body?.error ?? `HTTP ${response.status}`);
+    return body;
+}
+
+function Section({ title, children }: { title: string; t: Translate; children: ReactNode }): ReactNode {
+    return (
+        <section className="ms-panel-sec">
+            <h4 className="ms-panel-sec-title">{title}</h4>
+            {children}
+        </section>
+    );
+}
+
+function PartView<T>({ part, t, children }: { part?: Part<T>; t: Translate; children: (data: T) => ReactNode }): ReactNode {
+    if (!part) return null;
+    if (!part.ok) return <p className="ms-error">{fill(t('panelPartFailed'), { reason: part.error })}</p>;
+    return <>{children(part.data)}</>;
+}
+
+function Gate<T>({ state, t, children }: { state: SectionState<T>; t: Translate; children: (data: T & PanelBase) => ReactNode }): ReactNode {
+    if (state.loading) return <p className="ms-hint">{t('panelLoading')}</p>;
+    if (state.disabled) return <p className="ms-hint">{t('panelDisabled')}</p>;
+    if (state.error) return <p className="ms-error">{fill(t('panelFailed'), { reason: state.error })}</p>;
+    if (!state.data) return null;
+    if (state.data.configured === false) {
+        return <p className="ms-hint">{fill(t('panelUnconfigured'), { missing: (state.data.missing ?? []).join(', ') || 'unknown' })}</p>;
+    }
+    return <>{children(state.data)}</>;
+}
+
+function Empty({ text }: { text: string }): ReactNode {
+    return <p className="ms-hint">{text}</p>;
+}
+
+function ProfileView({ profile, t }: { profile: Profile | null | undefined; t: Translate }): ReactNode {
+    if (!profile) return <Empty text={t('panelEmpty')} />;
+    const meta = isObject(profile.meta_data) ? profile.meta_data : {};
+    const fields = OLD_PROFILE_FIELDS.some((key) => hasValue(meta[key])) ? OLD_PROFILE_FIELDS : NEW_PROFILE_FIELDS;
+    const items = fields.filter((key) => hasValue(meta[key]));
+    const scenes = isObject(meta.domain_specific_info) ? meta.domain_specific_info : {};
+    const sceneEntries = Object.entries(scenes).filter(([, value]) => isObject(value));
+    if (!profile.other_name && items.length === 0 && sceneEntries.length === 0) return <Empty text={t('panelEmpty')} />;
+    return (
+        <div className="ms-stack">
+            {profile.other_name ? <div className="ms-kv"><span className="ms-sub">{t('pf_other_name')}</span><span>{profile.other_name}</span></div> : null}
+            {items.map((key) => {
+                const text = t(`pf_${key}`);
+                return (
+                    <div className="ms-kv" key={key}>
+                        <span className="ms-sub">{text === `pf_${key}` ? key : text}</span>
+                        <span>{display(meta[key])}</span>
+                    </div>
+                );
+            })}
+            {sceneEntries.map(([sceneId, rawFields]) => {
+                const sceneFields = isObject(rawFields) ? rawFields : {};
+                return (
+                    <div className="ms-card" key={sceneId}>
+                        <b>{sceneId}</b>
+                        {Object.entries(sceneFields).map(([fieldKey, rawField]) => {
+                            const field = isObject(rawField) ? rawField : {};
+                            return (
+                                <div className="ms-kv" key={fieldKey}>
+                                    <span className="ms-sub">{typeof field.field_label === 'string' ? field.field_label : fieldKey}</span>
+                                    <span>{display(field.values)}</span>
+                                </div>
+                            );
+                        })}
+                    </div>
+                );
+            })}
+            {profile.updated_at ? <p className="ms-hint">{`${t('panelUpdatedAt')}: ${formatDate(profile.updated_at)}`}</p> : null}
+        </div>
+    );
+}
+
+function SummaryView({ summary, t }: { summary: Summary | null | undefined; t: Translate }): ReactNode {
+    if (!summary) return <Empty text={t('panelEmpty')} />;
+    const rows: Array<[string, unknown]> = [
+        [t('panelUserSummary'), summary.user_summary],
+        [t('panelPersonality'), summary.personality],
+        [t('panelCoreValues'), summary.core_values],
+        [t('panelOneSentence'), summary.one_sentence],
+    ];
+    const visible = rows.filter(([, value]) => hasValue(value));
+    if (visible.length === 0 && !summary.tags?.length) return <Empty text={t('panelEmpty')} />;
+    return (
+        <div className="ms-stack">
+            {summary.tags?.length ? <div className="ms-chips">{summary.tags.map((tag) => <span className="ms-chip" key={tag}>{tag}</span>)}</div> : null}
+            {visible.map(([label, value]) => (
+                <div className="ms-kv" key={label}><span className="ms-sub">{label}</span><span>{display(value)}</span></div>
+            ))}
+        </div>
+    );
+}
+
+function InsightView({ insight, t }: { insight: Insight | null | undefined; t: Translate }): ReactNode {
+    if (!insight) return <Empty text={t('panelEmpty')} />;
+    const rows: Array<[string, unknown]> = [
+        [t('panelMemoryInsight'), insight.memory_insight],
+        [t('panelKeyFindings'), insight.key_findings],
+        [t('panelBehaviorPattern'), insight.behavior_pattern],
+        [t('panelGrowthTrajectory'), insight.growth_trajectory],
+    ];
+    const visible = rows.filter(([, value]) => hasValue(value));
+    if (visible.length === 0) return <Empty text={t('panelEmpty')} />;
+    return (
+        <div className="ms-stack">
+            {visible.map(([label, value]) => (
+                <div className="ms-kv" key={label}><span className="ms-sub">{label}</span><span>{display(value)}</span></div>
+            ))}
+        </div>
+    );
+}
+
+function InterestsView({ interests, t }: { interests: unknown; t: Translate }): ReactNode {
+    const items = Array.isArray(interests) ? interests.filter(isObject) : [];
+    if (items.length === 0) return <Empty text={t('panelEmpty')} />;
+    return (
+        <div className="ms-stack">
+            {items.map((item, index) => {
+                const name = String(item.category_name ?? item.name ?? index + 1);
+                const percent = Number(item.percentage) || 0;
+                return (
+                    <div className="ms-bar-row" key={`${name}-${index}`}>
+                        <span className="ms-bar-label">{name}</span>
+                        <span className="ms-bar-track"><span className="ms-bar-fill" style={{ width: `${Math.max(0, Math.min(100, percent))}%` }} /></span>
+                        <span className="ms-sub">{percent}%</span>
+                    </div>
+                );
+            })}
+        </div>
+    );
+}
+
+function OverviewTab({ t, nonce }: { t: Translate; nonce: number }): ReactNode {
+    const state = useSection<{
+        profile?: Part<Profile | null>;
+        summary?: Part<Summary | null>;
+        insight?: Part<Insight | null>;
+        interests?: Part<unknown>;
+    }>('overview', {}, nonce);
+    return (
+        <Gate state={state} t={t}>
+            {(data) => (
+                <>
+                    <Section title={t('panelProfile')} t={t}><PartView part={data.profile} t={t}>{(profile) => <ProfileView profile={profile} t={t} />}</PartView></Section>
+                    <Section title={t('panelAboutMe')} t={t}><PartView part={data.summary} t={t}>{(summary) => <SummaryView summary={summary} t={t} />}</PartView></Section>
+                    <Section title={t('panelMemoryInsight')} t={t}><PartView part={data.insight} t={t}>{(insight) => <InsightView insight={insight} t={t} />}</PartView></Section>
+                    <Section title={t('panelInterests')} t={t}><PartView part={data.interests} t={t}>{(interests) => <InterestsView interests={interests} t={t} />}</PartView></Section>
+                </>
+            )}
+        </Gate>
+    );
+}
+
+function ShortTab({ t, nonce }: { t: Translate; nonce: number }): ReactNode {
+    const [scope, setScope] = useState<'current' | 'ended'>('current');
+    const [dateType, setDateType] = useState<'all' | 'dated' | 'undated'>('all');
+    const state = useSection<{ shortTerm?: Part<ShortTermData>; memos?: Part<MemoPage> }>(
+        'short', { scope, date_type: dateType }, nonce,
+    );
+    return (
+        <>
+            <div className="ms-panel-controls">
+                {(['current', 'ended'] as const).map((value) => (
+                    <button key={value} type="button" className="ms-filter" data-active={scope === value} onClick={() => setScope(value)}>{t(`memoScope_${value}`)}</button>
+                ))}
+                {(['all', 'dated', 'undated'] as const).map((value) => (
+                    <button key={value} type="button" className="ms-filter" data-active={dateType === value} onClick={() => setDateType(value)}>{t(`memoDate_${value}`)}</button>
+                ))}
+            </div>
+            <Gate state={state} t={t}>
+                {(data) => (
+                    <>
+                        <Section title={t('panelShortTerm')} t={t}>
+                            <PartView part={data.shortTerm} t={t}>{(short) => <ShortTermView data={short} t={t} />}</PartView>
+                        </Section>
+                        <Section title={t('panelMemos')} t={t}>
+                            <PartView part={data.memos} t={t}>{(memos) => <MemosView data={memos} t={t} />}</PartView>
+                        </Section>
+                    </>
+                )}
+            </Gate>
+        </>
+    );
+}
+
+function ShortTermView({ data, t }: { data: ShortTermData | null | undefined; t: Translate }): ReactNode {
+    const items = data?.short_term ?? [];
+    if (items.length === 0) return <Empty text={t('panelEmpty')} />;
+    return (
+        <div className="ms-stack">
+            <div className="ms-tiles">
+                <div className="ms-tile"><span className="ms-sub">{t('panelRetrievals')}</span><b>{data?.retrieval_number ?? 0}</b></div>
+                <div className="ms-tile"><span className="ms-sub">{t('panelEntities')}</span><b>{data?.entity ?? 0}</b></div>
+                <div className="ms-tile"><span className="ms-sub">{t('panelLongTermCandidates')}</span><b>{data?.long_term_number ?? 0}</b></div>
+            </div>
+            {items.map((item, index) => (
+                <div className="ms-card" key={index}>
+                    <b>{item.message || t('panelEmpty')}</b>
+                    {item.answer ? <span className="ms-body">{item.answer}</span> : null}
+                </div>
+            ))}
+        </div>
+    );
+}
+
+function MemosView({ data, t }: { data: MemoPage | null | undefined; t: Translate }): ReactNode {
+    const items = data?.items ?? [];
+    if (items.length === 0) return <Empty text={t('panelEmpty')} />;
+    return (
+        <div className="ms-stack">
+            {items.map((memo, index) => {
+                const status = typeof memo.status === 'string' ? memo.status : '';
+                const dates = [memo.start_date, memo.end_date].filter((value) => value !== null && value !== undefined).map(formatDate).join(' ~ ');
+                return (
+                    <div className="ms-card" key={String(memo.id ?? index)}>
+                        <span>{String(memo.statement ?? '')}</span>
+                        <span className="ms-sub">{status}{dates ? ` · ${dates}` : ''}{memo.is_time_unspecified ? ` · ${t('panelTimeUnspecified')}` : ''}</span>
+                    </div>
+                );
+            })}
+        </div>
+    );
+}
+
+function WorkTab({ t, nonce }: { t: Translate; nonce: number }): ReactNode {
+    const state = useSection<{ sources?: Part<Array<Record<string, unknown>>>; conversations?: Part<WorkConversationPage> }>('work', {}, nonce);
+    const [selected, setSelected] = useState('');
+    const conversations = state.data?.conversations?.ok ? (state.data.conversations.data.items ?? []) : [];
+    useEffect(() => {
+        if (!selected && conversations[0]?.id) setSelected(conversations[0].id);
+    }, [selected, conversations]);
+    return (
+        <Gate state={state} t={t}>
+            {(data) => (
+                <>
+                    <Section title={t('panelWorkSources')} t={t}>
+                        <PartView part={data.sources} t={t}>{(sources) => <WorkSourcesView sources={sources} t={t} />}</PartView>
+                    </Section>
+                    <Section title={t('panelWorkConversations')} t={t}>
+                        <PartView part={data.conversations} t={t}>{(page) => {
+                            const items = page.items ?? [];
+                            if (items.length === 0) return <Empty text={t('panelEmpty')} />;
+                            return (
+                                <div className="ms-stack">
+                                    <select className="ms-input" value={selected} onChange={(event) => setSelected(event.target.value)}>
+                                        {items.map((item) => (
+                                            <option key={item.id} value={item.id}>{item.title || t('panelUntitled')}</option>
+                                        ))}
+                                    </select>
+                                    {selected ? <WorkConversationView id={selected} t={t} nonce={nonce} /> : null}
+                                </div>
+                            );
+                        }}</PartView>
+                    </Section>
+                </>
+            )}
+        </Gate>
+    );
+}
+
+function WorkSourcesView({ sources, t }: { sources: Array<Record<string, unknown>> | null | undefined; t: Translate }): ReactNode {
+    const list = Array.isArray(sources) ? sources : [];
+    if (list.length === 0) return <Empty text={t('panelEmpty')} />;
+    return (
+        <div className="ms-chips">
+            {list.map((source, index) => (
+                <span className="ms-chip" key={String(source.source ?? index)}>
+                    {`${String(source.source ?? '')} · ${String(source.message_count ?? 0)}`}
+                </span>
+            ))}
+        </div>
+    );
+}
+
+function WorkConversationView({ id, t, nonce }: { id: string; t: Translate; nonce: number }): ReactNode {
+    const messagesState = useSection<{ messages?: unknown }>('work-messages', { conversation_id: id, pagesize: 20 }, nonce);
+    const detailState = useSection<{ detail?: WorkDetail | null }>('work-detail', { conversation_id: id }, nonce);
+    return (
+        <div className="ms-stack">
+            <div className="ms-card">
+                <b>{t('panelWorkMessages')}</b>
+                <Gate state={messagesState} t={t}>
+                    {(data) => {
+                        const raw = data.messages;
+                        const messages = Array.isArray(raw) ? raw : (isObject(raw) && Array.isArray(raw.items) ? raw.items : []);
+                        if (messages.length === 0) return <Empty text={t('panelEmpty')} />;
+                        return (
+                            <div className="ms-messages">
+                                {messages.slice(0, 20).map((message, index) => {
+                                    const item = isObject(message) ? message : {};
+                                    return (
+                                        <div className="ms-message" key={index}>
+                                            <span className="ms-sub">{String(item.role ?? '')}</span>
+                                            <span>{display(item.content)}</span>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        );
+                    }}
+                </Gate>
+            </div>
+            <div className="ms-card">
+                <b>{t('panelWorkDetail')}</b>
+                <Gate state={detailState} t={t}>
+                    {(data) => <WorkDetailView detail={data.detail} t={t} />}
+                </Gate>
+            </div>
+        </div>
+    );
+}
+
+function WorkDetailView({ detail, t }: { detail: WorkDetail | null | undefined; t: Translate }): ReactNode {
+    if (!detail) return <Empty text={t('panelEmpty')} />;
+    const rows: Array<[string, unknown]> = [
+        [t('panelWorkTheme'), detail.theme],
+        [t('panelWorkSummary'), detail.summary],
+        [t('panelWorkQuestions'), detail.question],
+        [t('panelWorkTakeaways'), detail.takeaways],
+        [t('panelWorkScore'), detail.info_score],
+    ];
+    const visible = rows.filter(([, value]) => hasValue(value));
+    if (visible.length === 0) return <Empty text={t('panelEmpty')} />;
+    return (
+        <div className="ms-stack">
+            {visible.map(([label, value]) => (
+                <div className="ms-kv" key={label}><span className="ms-sub">{label}</span><span>{display(value)}</span></div>
+            ))}
+        </div>
+    );
+}
+
+function entriesOf(data: unknown): Array<Record<string, unknown>> {
+    if (Array.isArray(data)) return data.filter(isObject);
+    if (!isObject(data)) return [];
+    const sharedBatch = typeof data.batch_id === 'string' ? data.batch_id : undefined;
+    for (const key of ['entries', 'items', 'pending', 'rules']) {
+        if (Array.isArray(data[key])) {
+            return (data[key] as unknown[]).filter(isObject).map((entry) => (
+                sharedBatch && entry.batch_id === undefined ? { ...entry, batch_id: sharedBatch } : entry
+            ));
+        }
+    }
+    return [];
+}
+
+function PersonalityEntry({
+    entry, mode, t, onChanged,
+}: {
+    entry: Record<string, unknown>;
+    mode: 'active' | 'pending';
+    t: Translate;
+    onChanged: () => void;
+}): ReactNode {
+    const id = typeof entry.id === 'string' ? entry.id : '';
+    const [rule, setRule] = useState(display(entry.ai_interaction_rule));
+    const [scope, setScope] = useState(display(entry.applicable_scope));
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | undefined>();
+    const call = async (action: string, payload: Record<string, unknown>): Promise<void> => {
+        if (busy) return;
+        setBusy(true);
+        setError(undefined);
+        try {
+            await postAction(action, payload);
+            onChanged();
+        } catch (cause) {
+            setError(String(cause instanceof Error ? cause.message : cause));
+        } finally {
+            setBusy(false);
+        }
+    };
+    const deleted = entry.status === 'deleted' || entry.deleted === true;
+    const pending = mode === 'pending';
+    return (
+        <div className="ms-card">
+            <b>{[entry.dimension, entry.word].filter(Boolean).join(' · ') || String(entry.name ?? t('panelUntitled'))}</b>
+            <label className="ms-kv">
+                <span className="ms-sub">{t('panelRule')}</span>
+                <input className="ms-input" value={rule} disabled={busy} onChange={(event) => setRule(event.target.value)} />
+            </label>
+            <label className="ms-kv">
+                <span className="ms-sub">{t('panelScope')}</span>
+                <input className="ms-input" value={scope} disabled={busy} onChange={(event) => setScope(event.target.value)} />
+            </label>
+            {pending ? (
+                <div className="ms-actions-row">
+                    <button type="button" className="ms-button" disabled={busy || !id || !rule.trim() || !scope.trim()} onClick={() => void call('personality-confirm', {
+                        entry_id: id, ai_interaction_rule: rule.trim(), applicable_scope: scope.trim(),
+                    })}>{t('panelConfirm')}</button>
+                    <button type="button" className="ms-reset" disabled={busy || !id || typeof entry.batch_id !== 'string' || !entry.batch_id} onClick={() => void call('personality-reject', {
+                        entry_id: id, batch_id: String(entry.batch_id),
+                    })}>{t('panelReject')}</button>
+                </div>
+            ) : (
+                <div className="ms-actions-row">
+                    {deleted ? (
+                        <button type="button" className="ms-button" disabled={busy || !id} onClick={() => void call('personality-restore', { entry_id: id })}>{t('panelRestore')}</button>
+                    ) : (
+                        <>
+                            <button type="button" className="ms-button" disabled={busy || !id || (!rule.trim() && !scope.trim())} onClick={() => void call('personality-update', {
+                                entry_id: id,
+                                ...(rule.trim() ? { ai_interaction_rule: rule.trim() } : {}),
+                                ...(scope.trim() ? { applicable_scope: scope.trim() } : {}),
+                            })}>{t('panelSave')}</button>
+                            <button type="button" className="ms-reset" disabled={busy || !id} onClick={() => void call('personality-delete', { entry_id: id })}>{t('panelDelete')}</button>
+                        </>
+                    )}
+                </div>
+            )}
+            {error ? <p className="ms-error">{fill(t('panelActionFailed'), { reason: error })}</p> : null}
+        </div>
+    );
+}
+
+function PersonalityView({ data, mode, t, onChanged }: {
+    data: unknown;
+    mode: 'active' | 'pending';
+    t: Translate;
+    onChanged: () => void;
+}): ReactNode {
+    const entries = entriesOf(data);
+    if (entries.length > 0) {
+        return (
+            <div className="ms-stack">
+                {entries.map((entry, index) => (
+                    <PersonalityEntry key={String(entry.id ?? index)} entry={entry} mode={mode} t={t} onChanged={onChanged} />
+                ))}
+            </div>
+        );
+    }
+    if (isObject(data) && Object.keys(data).length > 0) {
+        return <pre className="ms-pre">{JSON.stringify(data, null, 2).slice(0, 2000)}</pre>;
+    }
+    return <Empty text={t('panelEmpty')} />;
+}
+
+function PersonalityTab({ t, nonce, onChanged }: { t: Translate; nonce: number; onChanged: () => void }): ReactNode {
+    const state = useSection<{ personality?: Part<unknown>; pending?: Part<unknown> }>('personality', {}, nonce);
+    return (
+        <Gate state={state} t={t}>
+            {(data) => (
+                <>
+                    <Section title={t('panelPersonalityRules')} t={t}><PartView part={data.personality} t={t}>{(value) => <PersonalityView data={value} mode="active" t={t} onChanged={onChanged} />}</PartView></Section>
+                    <Section title={t('panelPersonalityPending')} t={t}><PartView part={data.pending} t={t}>{(value) => <PersonalityView data={value} mode="pending" t={t} onChanged={onChanged} />}</PartView></Section>
+                </>
+            )}
+        </Gate>
+    );
+}
+
+function PermanentTab({ t, nonce, onChanged }: { t: Translate; nonce: number; onChanged: () => void }): ReactNode {
+    const state = useSection<{ permanent?: PermanentList }>('permanent', {}, nonce);
+    const [busyId, setBusyId] = useState<string | undefined>();
+    const [error, setError] = useState<string | undefined>();
+    const unmark = async (id: string | undefined): Promise<void> => {
+        if (!id || busyId) return;
+        if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(t('panelConfirmUnmark'))) return;
+        setBusyId(id);
+        setError(undefined);
+        try {
+            await postAction('permanent-unmark', { node_id: id });
+            onChanged();
+        } catch (cause) {
+            setError(String(cause instanceof Error ? cause.message : cause));
+        } finally {
+            setBusyId(undefined);
+        }
+    };
+    return (
+        <Gate state={state} t={t}>
+            {(data) => {
+                const permanent = data.permanent ?? {};
+                const quota = permanent.quota ?? {};
+                const items = permanent.items ?? [];
+                return (
+                    <>
+                        {error ? <p className="ms-error">{fill(t('panelActionFailed'), { reason: error })}</p> : null}
+                        <Section title={t('panelPermanentQuota')} t={t}>
+                            <div className="ms-tiles">
+                                <div className="ms-tile"><span className="ms-sub">{t('panelPermanentUsed')}</span><b>{quota.used ?? 0}</b></div>
+                                <div className="ms-tile"><span className="ms-sub">{t('panelPermanentRemaining')}</span><b>{quota.remaining ?? 0}</b></div>
+                                <div className="ms-tile"><span className="ms-sub">{t('panelPermanentLimit')}</span><b>{quota.permanent_limit ?? 0}</b></div>
+                            </div>
+                        </Section>
+                        <Section title={t('panelPermanentList')} t={t}>
+                            {items.length === 0 ? <Empty text={t('panelEmpty')} /> : (
+                                <div className="ms-stack">
+                                    {items.map((item, index) => {
+                                        const properties = item.properties ?? {};
+                                        return (
+                                            <div className="ms-card" key={item.id ?? index}>
+                                                <span>{properties.statement ?? ''}</span>
+                                                <span className="ms-sub">{`${t('panelValueScore')}: ${properties.value_score ?? '-'}${properties.created_at ? ` · ${formatDate(properties.created_at)}` : ''}`}</span>
+                                                <button type="button" className="ms-reset" disabled={busyId === item.id || !item.id} onClick={() => void unmark(item.id)}>
+                                                    {t('panelUnmark')}
+                                                </button>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </Section>
+                    </>
+                );
+            }}
+        </Gate>
+    );
+}
+
+function ActivityTab({ t, nonce }: { t: Translate; nonce: number }): ReactNode {
+    const state = useSection<{ activity?: ActivityPage }>('activity', { pagesize: 20 }, nonce);
+    return (
+        <Gate state={state} t={t}>
+            {(data) => {
+                const items = data.activity?.items ?? [];
+                if (items.length === 0) return <Empty text={t('panelEmpty')} />;
+                return (
+                    <div className="ms-stack">
+                        {items.map((item, index) => (
+                            <div className="ms-card" key={item.id ?? index}>
+                                <b>{[item.name, item.search_mode].filter(Boolean).join(' · ') || item.query || item.engine_type || item.memory_type || t('panelUntitled')}</b>
+                                {item.content ? <span className="ms-body">{item.content}</span> : null}
+                                {item.occurred_at ? <span className="ms-sub">{formatDate(item.occurred_at)}</span> : null}
+                            </div>
+                        ))}
+                    </div>
+                );
+            }}
+        </Gate>
+    );
+}
+
+/** Sidebar 记忆 tab body. */
+export function MemoryPanel({ t }: { t: Translate }): ReactNode {
+    const [tab, setTab] = useState<PanelTab>('overview');
+    const [nonce, setNonce] = useState(0);
+    const refresh = (): void => setNonce((value) => value + 1);
+    return (
+        <div className="ms-panel">
+            <div className="ms-panel-head">
+                <h3 className="ms-panel-title">{t('panelTitle')}</h3>
+                <button type="button" className="ms-refresh" onClick={refresh}>{t('panelRefresh')}</button>
+            </div>
+            <div className="ms-panel-tabs" role="tablist">
+                {TABS.map((name) => (
+                    <button key={name} type="button" role="tab" className="ms-filter" data-active={tab === name} onClick={() => setTab(name)}>
+                        {t(`tab_${name}`)}
+                    </button>
+                ))}
+            </div>
+            {tab === 'overview' ? <OverviewTab t={t} nonce={nonce} /> : null}
+            {tab === 'short' ? <ShortTab t={t} nonce={nonce} /> : null}
+            {tab === 'work' ? <WorkTab t={t} nonce={nonce} /> : null}
+            {tab === 'personality' ? <PersonalityTab t={t} nonce={nonce} onChanged={refresh} /> : null}
+            {tab === 'permanent' ? <PermanentTab t={t} nonce={nonce} onChanged={refresh} /> : null}
+            {tab === 'activity' ? <ActivityTab t={t} nonce={nonce} /> : null}
+        </div>
+    );
+}
+
+/** Register the 记忆 tab in the right sidebar (guide entry + body). */
+export function applyPanel(ctx: MemorySkillsPanelContext): void {
+    const t = ctx.locale.bind(NS);
+    ctx.effect(() => ctx.sidebarRightTabs.register({
+        id: PANEL_ID,
+        kind: 'memoryskills',
+        priority: 'extension',
+        title: () => t('panelTitle'),
+        guide: [{ id: 'open', order: 61, title: () => t('panelTitle'), description: () => t('panelGuide') }],
+    }), `${PKG}: panel type`);
+    ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+        name: 'sidebar.right.pane.tab',
+        key: PANEL_ID,
+        locale: NS,
+    }, MemoryPanel)), `${PKG}: panel body`);
+}

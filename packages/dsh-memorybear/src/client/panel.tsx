@@ -259,7 +259,14 @@ export function MemoryPanel({ t }: { t: Translate }): ReactNode {
             <ul>{item.items.map((value, index) => <li key={index}>{value}</li>)}</ul>
         </div>
     );
-    const restCount = fields.length - 1 + (description.length > 0 ? 1 : 0);
+    // The first field shows open; the rest and the description sit behind one
+    // fold. A profile with only a description shows it directly.
+    const foldDescription = fields.length > 0 && description.length > 0;
+    const restCount = Math.max(0, fields.length - 1) + (foldDescription ? 1 : 0);
+    const descriptionList = description.length > 0 ? (
+        <ul className="mb-hint mb-desc">{description.map((line, index) => <li key={index}>{line}</li>)}</ul>
+    ) : null;
+    const hasProfileContent = Boolean(profile?.summary) || fields.length > 0 || description.length > 0;
     return (
         <div className="mb-panel">
             {bar}
@@ -301,14 +308,15 @@ export function MemoryPanel({ t }: { t: Translate }): ReactNode {
                 )}
             </Section>
             <Section title={t('panelProfile')} part={data.profile} t={t}>
-                {!profile ? <p className="mb-hint">{t('panelEmpty')}</p> : (
+                {!profile || !hasProfileContent ? <p className="mb-hint">{t('panelEmpty')}</p> : (
                     <Fragment>
                         {profile.summary ? <p className="mb-summary">{profile.summary}</p> : null}
                         {fields[0] ? field(fields[0]) : null}
+                        {fields.length === 0 ? descriptionList : null}
                         {restCount > 0 ? (
                             <Fold label={fill(t('panelMore'), { n: restCount })}>
                                 {fields.slice(1).map(field)}
-                                {description.length > 0 ? <ul className="mb-hint mb-desc">{description.map((line, index) => <li key={index}>{line}</li>)}</ul> : null}
+                                {foldDescription ? descriptionList : null}
                             </Fold>
                         ) : null}
                     </Fragment>

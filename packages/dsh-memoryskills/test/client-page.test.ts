@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import type { ClientContext, ConfigScope, ConfigScopeSnapshot } from '@redbearai/dsh-memory-core/client';
+import type { SidebarTabDefinition } from '../src/client/types.js';
 
 // ── load the built bundle through a fake module loader ──
 interface ElementNode {
@@ -54,9 +55,10 @@ const mod = factory((id: string) => {
 
 // ── fake client services ──
 const base: Record<string, unknown> = {
-    portalURL: 'https://testmemoryskills.example', apiKeyEnv: 'MEMORYSKILLS_API_KEY', updateCheck: false,
+    portalURL: 'https://testmemoryskills.example', apiKeyEnv: 'MEMORYSKILLS_API_KEY',
     profile: true, recall: false, searchSwitch: 'express', tool: true, toolSearchSwitches: ['express', 'quick', 'normal', 'deep'],
     write: true, writeMode: 'batch', writeEveryTurns: 3, writeIdleMinutes: 10,
+    attachments: 'images', maxAttachmentMB: 1, panel: true,
 };
 let user: Record<string, unknown> = {};
 const scopeListeners = new Set<() => void>();
@@ -77,13 +79,29 @@ const scope: ConfigScope = {
 };
 let Page: ((props: { t: (key: string) => string; view?: string }) => unknown) | undefined;
 let pageKey: string | undefined;
+let Panel: unknown;
+let panelType: SidebarTabDefinition | undefined;
 let credentialConfigured = false;
 let credentialWritable = true;
 const credentialSets: Array<[string, string]> = [];
 const ctx = {
     effect: (effect: () => void | (() => void)) => effect(),
-    locale: { register: () => () => {} },
-    inject: (_deps: string[], callback: (context: unknown) => void) => callback(ctx),
+    locale: { register: () => () => {}, bind: () => (key: string) => key },
+    inject: (deps: string[], callback: (context: unknown) => void) => {
+        assert.equal(JSON.stringify(deps), '["sidebarRightTabs"]');
+        callback({
+            ...ctx,
+            sidebarRightTabs: { register: (definition: SidebarTabDefinition) => { panelType = definition; return () => {}; } },
+            slots: {
+                inject: (name: string, inner: () => void) => { assert.equal(name, 'sidebar.right.pane.tab'); inner(); return () => {}; },
+                register: (options: { key: string }, component: unknown) => {
+                    assert.equal(options.key, '@redbearai/dsh-memoryskills/panel');
+                    Panel = component;
+                    return () => {};
+                },
+            },
+        });
+    },
     remote: {
         $on: () => () => {},
         credentials: {
@@ -101,6 +119,10 @@ const ctx = {
 } as unknown as ClientContext;
 mod.apply(ctx);
 await new Promise((resolve) => setImmediate(resolve));
+assert.ok(Panel, 'memory panel body registered');
+assert.equal(panelType?.id, '@redbearai/dsh-memoryskills/panel');
+assert.equal(panelType?.kind, 'memoryskills');
+assert.equal(panelType?.title(), 'panelTitle');
 
 // ── tree helpers ──
 const render = () => Page!({ t: (key: string) => key, view: 'page' });
@@ -135,6 +157,9 @@ await run('controls show current values; no endUserId field; login link follows 
     assert.equal(byId('ms-search-switch')!.props.value, 'express');
     assert.equal(byId('ms-write-mode')!.props.value, 'batch');
     assert.equal(byId('ms-every')!.props.value, '3');
+    assert.equal(byId('ms-attachments')!.props.value, 'images');
+    assert.equal(byId('ms-max-attachment')!.props.value, '1');
+    assert.equal(byId('ms-panel')!.props.checked, true);
     assert.equal(byId('ms-end-user'), undefined);
     const link = find(render(), (node) => node.type === 'a')[0]!;
     assert.equal(link.props.href, 'https://testmemoryskills.example/#/login');

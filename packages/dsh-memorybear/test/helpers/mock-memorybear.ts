@@ -26,6 +26,8 @@ export interface MockMemoryBearOptions {
     port?: number;
     /** Append JSONL request records to this file. */
     logFile?: string;
+    /** Answer `/dashboard/end_users` without an `other_id` (an old end_user). */
+    omitOtherId?: boolean;
 }
 
 export interface MockMemoryBear {
@@ -163,13 +165,16 @@ export async function startMockMemoryBear(options: MockMemoryBearOptions = {}): 
             }
             if (req.method === 'GET' && path === PATH.endUsers) {
                 const keyword = new URL(req.url ?? '/', 'http://x').searchParams.get('keyword');
+                const own = options.omitOtherId
+                    ? { end_user_id: keyword, tags: ['柯基', '冲浪'], memory_num: { total: 42, active_count: 30, memory_limit: 5000 } }
+                    : { end_user_id: keyword, end_user: { id: keyword, other_id: `other-${keyword}` }, tags: ['柯基', '冲浪'], memory_num: { total: 42, active_count: 30, memory_limit: 5000 } };
                 reply(res, 200, {
                     code: 0,
                     msg: 'OK',
                     data: {
                         items: [
                             { end_user_id: `${keyword}-other`, tags: ['别人的'], memory_num: { total: 1, active_count: 1, memory_limit: 5000 } },
-                            { end_user_id: keyword, end_user: { id: keyword, other_id: `other-${keyword}` }, tags: ['柯基', '冲浪'], memory_num: { total: 42, active_count: 30, memory_limit: 5000 } },
+                            own,
                         ],
                         page: { page: 1, pagesize: 10, total: 2, hasnext: false },
                     },

@@ -6,8 +6,12 @@ MemorySkills 是 MemoryBear 的个人用户入口：用邮箱验证码登录 Por
 
 - **召回**：会话第一轮加载用户画像（`meta`），也可以每轮自动召回（`recall: true`）。
 - **写入**：一轮对话完成后，把用户原话和助手最后一条回复写成带时间标签的 transcript 写入 Portal。可以每轮写、每 N 轮写，或者会话空闲后再写。
-- **工具**：`memory_search`，底层是 Portal 的 MCP `read_memory`；档位（express / quick / normal / deep）由模型选。
+- **工具**：`memory_search`（长期记忆，底层 Portal MCP `read_memory`）、`memory_short_term`（短期记忆与 memos）、`memory_work`（工作记忆会话/消息/洞察）；`memory_search` 档位（express / quick / normal / deep）由模型选。
 - **配置页**：dsh 网页版 Plugins 页里可以改配置；`sk-mem-` key 存在 dsh 凭据库，不写进配置文件。
+- **记忆面板**：右侧栏“记忆”标签展示用户画像/永久记忆、短期记忆与 memos、工作记忆、人格规则、永久记忆列表和记忆活动流；支持人格规则确认/拒绝/编辑/删除/恢复及取消永久记忆标记。
+- **附件写入**：用户消息里的图片/文档/音频/视频经 Portal 上传后，通过 MCP `write_memory(files)` 随对话写入。
+
+插件更新由 dsh 插件页内置的版本检查与更新操作处理（适用于从 npm registry 安装的组合包）；插件自身不请求 npm registry。
 
 ## 安装
 
@@ -37,7 +41,12 @@ dsh plugin --profile <你的 profile> add @redbearai/dsh-memoryskills@0.2.4
 | `write` | `true` | 是否写入 |
 | `writeMode` | `batch` | `turn` / `batch` / `idle` |
 | `tool` | `true` | 注册 `memory_search` |
-| `updateCheck` | `true` | 启动和打开配置页时查询 npm registry；只提示新版本，不自动安装，配置页提供复制更新命令按钮 |
+| `attachments` | `images` | 附件写入：`none` 不写 / `images` 只写图片 / `all` 图片加 Portal 支持的文档、音频、视频 |
+| `maxAttachmentMB` | `1` | 单个附件超过这个大小就跳过；Portal 默认单文件上限约 1000 KiB |
+| `panel` | `true` | 右侧栏“记忆”只读面板 |
+| `panelTimeoutMs` | `20000` | 面板每个只读请求的超时（工作记忆详情单独放宽到 120s） |
+
+配置页同时展示 Portal 的写入额度（`GET /api/write-quota`），显示剩余次数、总量和已用次数。
 
 ## 开发与验证
 
@@ -66,9 +75,9 @@ MEMORYSKILLS_API_KEY=sk-mem-... pnpm dsh "帮我记一下我喜欢燕麦拿铁"
 |---|---|
 | `src/index.ts` | 服务端插件入口：组装 feature，导出 `name` / `inject` / `Config` / `apply` |
 | `src/config.ts` | 配置 schema、volatile 快照 |
-| `src/features/` | 召回、写入、工具、更新检查四个功能模块 |
-| `src/services/` | Portal 路由与请求构造（`api.ts`）、MCP/REST 客户端、transcript、prompt 渲染 |
-| `src/client/` | 网页 Plugins 配置页（打包成 `lib/client.js`） |
+| `src/features/` | 召回、写入、工具、面板/额度代理、面板写操作五个功能模块 |
+| `src/services/` | Portal 路由与请求构造（`api.ts`）、MCP/REST 客户端、附件类型映射、transcript、prompt 渲染 |
+| `src/client/` | 网页 Plugins 配置页与右侧栏记忆面板（打包成 `lib/client.js`） |
 | `src/client/locale/` | 配置页文案 JSON，构建时打进 `lib/client.js` |
 | `locale/` | dsh 插件元数据（标题、描述），由插件管理器读取 |
 | `test/` | 单元测试和 mock Portal |

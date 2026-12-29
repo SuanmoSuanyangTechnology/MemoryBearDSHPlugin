@@ -5,13 +5,11 @@
  * @module dsh-memoryskills/config
  */
 import z from '@deepseek-ai/schemastery';
-import { DEFAULT_PORTAL, TOOL_SEARCH_SWITCHES, WRITE_MODES } from './constants.js';
+import { ATTACHMENT_MODES, DEFAULT_PORTAL, TOOL_SEARCH_SWITCHES, WRITE_MODES } from './constants.js';
 
 /** Plugin configuration (validated by dsh's Loader). */
 export const Config = z.object({
     enabled: z.boolean().default(true),
-    /** Check npm for a newer release and show a notice; never auto-installs. */
-    updateCheck: z.boolean().default(true).volatile(),
     /** MemorySkills Portal root, e.g. `https://memoryskills.redbearai.com`. */
     portalURL: z.string().default(DEFAULT_PORTAL).volatile(),
     /**
@@ -37,6 +35,10 @@ export const Config = z.object({
     writeMode: z.union(WRITE_MODES.map((mode) => z.const(mode))).default('batch').volatile(),
     writeEveryTurns: z.number().step(1).min(1).default(3).volatile(),
     writeIdleMinutes: z.number().min(0.1).default(10).volatile(),
+    /** Which user attachments are written with the conversation. */
+    attachments: z.union(ATTACHMENT_MODES.map((mode) => z.const(mode))).default('images').volatile(),
+    /** Skip attachments larger than this (MemorySkills' default Portal limit is about 1000 KiB). */
+    maxAttachmentMB: z.number().min(0.1).default(1).volatile(),
     /** Cap on one turn's assistant text in the written transcript. */
     maxAssistantChars: z.number().step(1).min(1).default(2_000).volatile(),
     /** Transcript labels: zh (用户/助手) | en (User/Assistant). */
@@ -51,6 +53,10 @@ export const Config = z.object({
     /** Budget for normal/deep in memory_search; on timeout it falls back to `quick`. */
     slowSearchTimeoutMs: z.number().step(1).min(1).default(60_000).volatile(),
     writeTimeoutMs: z.number().step(1).min(1).default(15_000).volatile(),
+    /** Show the 记忆 (memory) tab in dsh web's right sidebar. */
+    panel: z.boolean().default(true).volatile(),
+    /** Budget for each read-only panel request. */
+    panelTimeoutMs: z.number().step(1).min(1).default(20_000).volatile(),
     /** Cap on injected memory text. */
     maxRecallChars: z.number().step(1).min(1).default(4_000).volatile(),
     /** Skip recall for user text shorter than this (e.g. "ok", "继续"). */

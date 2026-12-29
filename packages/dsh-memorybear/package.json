@@ -35,7 +35,8 @@
     "cordis.patch.yml"
   ],
   "engines": {
-    "node": ">=22.19.0"
+    "node": ">=22.19.0",
+    "dsh": "^0.4.0-rc.1"
   },
   "license": "Apache-2.0",
   "keywords": [
@@ -62,7 +63,7 @@
   "scripts": {
     "build": "pnpm --filter @redbearai/dsh-memory-core run build && tsx scripts/build.ts",
     "typecheck": "pnpm --filter @redbearai/dsh-memory-core run build && tsc -p tsconfig.json",
-    "test": "pnpm run build && tsx --test test/api.test.ts test/client-page.test.ts test/write-modes.test.ts",
+    "test": "pnpm run build && tsx --test test/api.test.ts test/profile.test.ts test/panel.test.ts test/client-page.test.ts test/write-modes.test.ts",
     "mock": "tsx scripts/mock-memorybear.ts",
     "dsh": "tsx scripts/run-dsh.ts",
     "prepack": "pnpm run build"
