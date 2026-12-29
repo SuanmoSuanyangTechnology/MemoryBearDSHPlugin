@@ -31,7 +31,7 @@ const CSS = [
     '.mb-actions{display:flex;align-items:center;gap:12px}',
     '.mb-check{display:inline-flex;align-items:center;gap:8px;cursor:pointer}',
     '.mb-checks{display:flex;flex-wrap:wrap;gap:16px;padding:4px 0}',
-    '.mb-save{height:32px;padding:0 16px;border-radius:8px;border:0;font:inherit;font-size:13px;cursor:pointer;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-on-brand,#fff)}',
+    '.mb-save{height:32px;padding:0 16px;border-radius:8px;border:0;font:inherit;font-size:13px;cursor:pointer;background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary));color:var(--dsw-alias-label-primary-foreground,var(--dsw-alias-bg-base,#fff))}',
     '.mb-save:disabled{opacity:.5;cursor:default}',
     // Right-sidebar memory panel (layout A: stat tiles, then details)
     '.mb-panel{display:flex;flex-direction:column;gap:20px;padding:16px;height:100%;overflow:auto;box-sizing:border-box;color:var(--dsw-alias-label-primary);font-size:13px;line-height:1.5}',
