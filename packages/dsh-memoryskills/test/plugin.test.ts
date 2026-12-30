@@ -78,12 +78,15 @@ const server: Server = createServer(async (req, res) => {
         return;
     }
     if (req.method === 'GET' && req.url?.startsWith(API_PATHS.workMessages)) {
+        const page = Number(new URL(req.url, 'http://x').searchParams.get('page') ?? '1');
         res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
             code: 0, msg: 'OK', data: {
-                items: [
-                    { role: 'user', content: '上次讨论的发布计划是什么' },
-                    { role: 'assistant', content: '计划周五发布' },
-                ],
+                items: page === 2
+                    ? [{ role: 'user', content: '第 2 页消息' }]
+                    : [
+                        { role: 'user', content: '上次讨论的发布计划是什么' },
+                        { role: 'assistant', content: '计划周五发布' },
+                    ],
             },
         }));
         return;
@@ -429,6 +432,8 @@ test('panel route: quota and work sections work; panel=false disables panel sect
     assert.equal(pendingEntry.entry.ok, true);
     assert.equal(pendingEntry.entry.data.ai_interaction_rule, '直接指出问题');
     assert.equal((await route.fetch(new Request('http://127.0.0.1/x?section=personality-entry&entry_id=bad'))).status, 400);
+    const page2 = await (await route.fetch(new Request('http://127.0.0.1/x?section=work-messages&conversation_id=c1&page=2&pagesize=20'))).json() as any;
+    assert.equal(page2.messages.items[0].content, '第 2 页消息');
     const disabled = fakeHost({ panel: false }, { connection: true });
     const res = await disabled.route(INSIGHTS_PATH)!.fetch(new Request('http://127.0.0.1/x?section=overview'));
     assert.equal(res.status, 404);

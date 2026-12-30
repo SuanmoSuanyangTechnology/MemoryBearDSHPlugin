@@ -105,6 +105,7 @@ const TABS: PanelTab[] = ['overview', 'short', 'work', 'personality', 'permanent
 const OLD_PROFILE_FIELDS = ['alias', 'relations', 'goals', 'core_facts', 'interests', 'traits', 'beliefs_or_stances', 'anchors'] as const;
 const NEW_PROFILE_FIELDS = ['name', 'age', 'from', 'residence', 'education', 'occupation', 'family', 'religion_or_politics', 'health', 'person', 'group', 'object', 'pet'] as const;
 const PERSONALITY_DIMENSIONS = ['expression', 'judgment', 'collaboration', 'emotion_response', 'relationship_boundary', 'commitment_habit'] as const;
+const WORK_MESSAGES_PAGE_SIZE = 20;
 
 function isObject(value: unknown): value is Record<string, unknown> {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -427,12 +428,14 @@ function WorkTab({ t, nonce }: { t: Translate; nonce: number }): ReactNode {
                             if (items.length === 0) return <Empty text={t('panelEmpty')} />;
                             return (
                                 <div className="ms-stack">
-                                    <select className="ms-input" value={selected} onChange={(event) => setSelected(event.target.value)}>
-                                        {items.map((item) => (
-                                            <option key={item.id} value={item.id}>{item.title || t('panelUntitled')}</option>
-                                        ))}
-                                    </select>
-                                    {selected ? <WorkConversationView id={selected} t={t} nonce={nonce} /> : null}
+                                    <div className="ms-select-wrap">
+                                        <select className="ms-select" value={selected} onChange={(event) => setSelected(event.target.value)}>
+                                            {items.map((item) => (
+                                                <option key={item.id} value={item.id}>{item.title || t('panelUntitled')}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                    {selected ? <WorkConversationView key={selected} id={selected} t={t} nonce={nonce} /> : null}
                                 </div>
                             );
                         }}</PartView>
@@ -458,7 +461,12 @@ function WorkSourcesView({ sources, t }: { sources: Array<Record<string, unknown
 }
 
 function WorkConversationView({ id, t, nonce }: { id: string; t: Translate; nonce: number }): ReactNode {
-    const messagesState = useSection<{ messages?: unknown }>('work-messages', { conversation_id: id, pagesize: 20 }, nonce);
+    const [page, setPage] = useState(1);
+    const messagesState = useSection<{ messages?: unknown }>('work-messages', {
+        conversation_id: id,
+        page,
+        pagesize: WORK_MESSAGES_PAGE_SIZE,
+    }, nonce);
     const detailState = useSection<{ detail?: WorkDetail | null }>('work-detail', { conversation_id: id }, nonce);
     return (
         <div className="ms-stack">
@@ -468,19 +476,45 @@ function WorkConversationView({ id, t, nonce }: { id: string; t: Translate; nonc
                     {(data) => {
                         const raw = data.messages;
                         const messages = Array.isArray(raw) ? raw : (isObject(raw) && Array.isArray(raw.items) ? raw.items : []);
-                        if (messages.length === 0) return <Empty text={t('panelEmpty')} />;
+                        const meta = isObject(raw) && isObject(raw.page) ? raw.page : undefined;
+                        const total = typeof meta?.total === 'number' ? meta.total : undefined;
+                        const pages = total !== undefined ? Math.max(1, Math.ceil(total / WORK_MESSAGES_PAGE_SIZE)) : undefined;
+                        const hasNext = typeof meta?.hasnext === 'boolean'
+                            ? meta.hasnext
+                            : total !== undefined
+                                ? page * WORK_MESSAGES_PAGE_SIZE < total
+                                : messages.length >= WORK_MESSAGES_PAGE_SIZE;
+                        if (messages.length === 0 && page === 1) return <Empty text={t('panelEmpty')} />;
                         return (
-                            <div className="ms-messages">
-                                {messages.slice(0, 20).map((message, index) => {
-                                    const item = isObject(message) ? message : {};
-                                    const role = String(item.role ?? '');
-                                    return (
-                                        <div className="ms-message" key={index} data-role={role}>
-                                            <span className="ms-msg-role">{role}</span>
-                                            <span>{display(item.content)}</span>
-                                        </div>
-                                    );
-                                })}
+                            <div className="ms-stack">
+                                {messages.length === 0 ? <Empty text={t('panelEmpty')} /> : (
+                                    <div className="ms-messages">
+                                        {messages.map((message, index) => {
+                                            const item = isObject(message) ? message : {};
+                                            const role = String(item.role ?? '');
+                                            return (
+                                                <div className="ms-message" key={index} data-role={role}>
+                                                    <span className="ms-msg-role">{role}</span>
+                                                    <span>{display(item.content)}</span>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                                <div className="ms-pager">
+                                    <div className="ms-pager-info">
+                                        <span className="ms-sub">
+                                            {pages
+                                                ? fill(t('panelPageOf'), { page, pages })
+                                                : fill(t('panelPage'), { page })}
+                                        </span>
+                                        {total !== undefined ? <span className="ms-sub">{fill(t('panelMessageTotal'), { n: total })}</span> : null}
+                                    </div>
+                                    <div className="ms-pager-actions">
+                                        <button type="button" className="ms-pager-btn" disabled={page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>{t('panelPrevPage')}</button>
+                                        <button type="button" className="ms-pager-btn" disabled={!hasNext} onClick={() => setPage((value) => value + 1)}>{t('panelNextPage')}</button>
+                                    </div>
+                                </div>
                             </div>
                         );
                     }}
