@@ -4,7 +4,7 @@
  * @module dsh-memoryskills/services/transcript
  */
 import { WRITE_MAX_CHARS } from '../constants.js';
-import { clip } from '@redbearai/dsh-memory-core';
+import { clip, type AttachmentBlock } from '@redbearai/dsh-memory-core';
 
 /** One completed turn collected from the session event log. */
 export interface CompletedTurn {
@@ -14,6 +14,8 @@ export interface CompletedTurn {
     user: string[];
     /** Final assistant text of the turn. */
     assistant: string;
+    /** User attachments collected in this turn. */
+    attachments?: AttachmentBlock[];
 }
 
 /** Settings that affect the rendered transcript. */

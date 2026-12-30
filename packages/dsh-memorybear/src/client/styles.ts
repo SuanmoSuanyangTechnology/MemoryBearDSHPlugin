@@ -28,15 +28,10 @@ const CSS = [
     '.mb-hint{margin:0;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-tertiary)}',
     '.mb-error{margin:0;font-size:12px;line-height:1.5;color:var(--dsw-alias-state-error-primary)}',
     '.mb-ok{margin:0;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-secondary)}',
-    '.mb-update{display:flex;align-items:flex-start;gap:12px;padding:10px 12px;border-radius:8px;background:var(--dsw-alias-bg-layer-2);font-size:12px;line-height:1.5;color:var(--dsw-alias-label-secondary)}',
-    '.mb-update span{flex:1;min-width:0}',
-    '.mb-copy{flex:none;font:inherit;font-size:12px;height:24px;padding:0 10px;border-radius:999px;border:0;background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);cursor:pointer;white-space:nowrap}',
-    '.mb-copy:hover{background:var(--dsw-alias-bg-layer-4)}',
-    '.mb-copy:disabled{opacity:.5;cursor:default}',
     '.mb-actions{display:flex;align-items:center;gap:12px}',
     '.mb-check{display:inline-flex;align-items:center;gap:8px;cursor:pointer}',
     '.mb-checks{display:flex;flex-wrap:wrap;gap:16px;padding:4px 0}',
-    '.mb-save{height:32px;padding:0 16px;border-radius:8px;border:0;font:inherit;font-size:13px;cursor:pointer;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-on-brand,#fff)}',
+    '.mb-save{height:32px;padding:0 16px;border-radius:8px;border:0;font:inherit;font-size:13px;cursor:pointer;background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary));color:var(--dsw-alias-label-primary-foreground,var(--dsw-alias-bg-base,#fff))}',
     '.mb-save:disabled{opacity:.5;cursor:default}',
     // Right-sidebar memory panel (layout A: stat tiles, then details)
     '.mb-panel{display:flex;flex-direction:column;gap:20px;padding:16px;height:100%;overflow:auto;box-sizing:border-box;color:var(--dsw-alias-label-primary);font-size:13px;line-height:1.5}',
@@ -91,7 +86,11 @@ const CSS = [
 /** Inject the stylesheet once per document. */
 export function installStyles(): void {
     if (typeof document === 'undefined') return;
-    if (document.querySelector(`style[data-plugin-css=${JSON.stringify(STYLE_ID)}]`) !== null) return;
+    const existing = document.querySelector(`style[data-plugin-css=${JSON.stringify(STYLE_ID)}]`);
+    if (existing !== null) {
+        if (existing.textContent !== CSS) existing.textContent = CSS;
+        return;
+    }
     const tag = document.createElement('style');
     tag.dataset.plugin = PKG;
     tag.dataset.pluginCss = STYLE_ID;

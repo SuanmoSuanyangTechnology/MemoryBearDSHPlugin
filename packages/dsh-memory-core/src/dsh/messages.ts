@@ -9,7 +9,6 @@ import type {
     AttachmentMode,
     Message,
     Session,
-    SessionEvent,
 } from './types.js';
 
 /** Join the text blocks of one dsh message. */
@@ -61,12 +60,14 @@ function isOwnSource(source: Message['source'], kind: string): boolean {
 }
 
 /**
- * Whether this session already carries an injected profile message. Scans the
- * durable event log, so a resumed session is not re-loaded.
+ * Whether this session already carries an injected profile message. Reads the
+ * durable event log asynchronously, so a resumed session is not re-loaded.
  */
-export function hasProfileMessage(session: Session | undefined, kind: string, profileSection: string): boolean {
-    for (let seq = (session?.seq ?? 0) - 1; seq >= 0; seq -= 1) {
-        const event = session?.eventAt(seq) as SessionEvent | undefined;
+export async function hasProfileMessage(session: Session | undefined, kind: string, profileSection: string): Promise<boolean> {
+    if (typeof session?.readEvents !== 'function') return false;
+    const events = await session.readEvents();
+    for (let index = events.length - 1; index >= 0; index -= 1) {
+        const event = events[index];
         if (event?.type !== 'user/message') continue;
         const source = (event.data as Message | undefined)?.source;
         if (isOwnSource(source, kind) && source?.sections?.some((section) => section.name === profileSection)) return true;

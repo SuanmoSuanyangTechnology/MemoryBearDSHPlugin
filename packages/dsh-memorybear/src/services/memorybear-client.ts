@@ -100,6 +100,9 @@ interface RequestOptions {
     signal?: AbortSignal;
 }
 
+/** How long a missing `other_id` is remembered before `/dashboard/end_users` is queried again. */
+const OTHER_ID_MISS_TTL_MS = 5 * 60_000;
+
 /** MemoryBear V1 client used by the recall, write, tool and panel features. */
 export interface MemoryBearClient {
     read(query: string, signal?: AbortSignal, options?: { searchSwitch?: string; timeoutMs?: number }): Promise<string>;
@@ -124,6 +127,8 @@ export function createMemoryBearClient(
 ): MemoryBearClient {
     /** `baseURL|endUserId` -> resolved `other_id`. */
     const otherIds = new Map<string, string>();
+    /** `baseURL|endUserId` -> time until which a missing `other_id` is remembered. */
+    const otherIdMisses = new Map<string, number>();
 
     /** Send one request built by `api.ts` and unwrap the `{code,msg,data}` envelope. */
     async function send<T>(config: ConfigSnapshot, request: ApiRequest, { timeoutMs, signal }: RequestOptions): Promise<T> {
@@ -162,17 +167,24 @@ export function createMemoryBearClient(
         return json.data;
     }
 
-    async function endpointOtherId(signal?: AbortSignal): Promise<string> {
+    /** Resolve `other_id`; a miss is cached so the directory is not polled every turn. */
+    async function lookupOtherId(signal?: AbortSignal): Promise<string | undefined> {
         const config = getConfig();
         const cacheKey = `${config.baseURL}|${config.endUserId}`;
         const hit = otherIds.get(cacheKey);
         if (hit) return hit;
+        const missUntil = otherIdMisses.get(cacheKey);
+        if (missUntil !== undefined && Date.now() < missUntil) return undefined;
         const data = await send<EndUsersData>(config, endUsersRequest(config.endUserId), {
             timeoutMs: config.preferenceTimeoutMs,
             signal,
         });
         const value = endUserOtherId(data, config.endUserId);
-        if (!value) throw new Error(`no other_id for end_user ${config.endUserId} in ${API_PATHS.endUsers}`);
+        if (!value) {
+            otherIdMisses.set(cacheKey, Date.now() + OTHER_ID_MISS_TTL_MS);
+            return undefined;
+        }
+        otherIdMisses.delete(cacheKey);
         otherIds.set(cacheKey, value);
         return value;
     }
@@ -205,12 +217,18 @@ export function createMemoryBearClient(
         },
 
         async otherId(signal) {
-            return endpointOtherId(signal);
+            const value = await lookupOtherId(signal);
+            if (value) return value;
+            const config = getConfig();
+            throw new Error(`no other_id for end_user ${config.endUserId} in ${API_PATHS.endUsers}`);
         },
 
         async preferences(message, context, signal) {
             const config = getConfig();
-            const otherId = await endpointOtherId(signal);
+            const otherId = await lookupOtherId(signal);
+            // The preference endpoint authorises by `X-End-User-Other-Id`; an
+            // end_user without one simply has no usable preferences.
+            if (!otherId) return [];
             const data = await send<{ preferences?: unknown[] }>(config, preferenceRecallRequest({
                 message: message.slice(0, PREFERENCE_MESSAGE_MAX_CHARS),
                 context,

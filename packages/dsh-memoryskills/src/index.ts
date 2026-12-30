@@ -10,8 +10,11 @@
  *
  * 1. Profile + recall — `agent/pre-step` appends plugin-sourced user messages.
  * 2. Write — `session/event` collects completed turns and sends them to the
- *    Portal's REST write endpoint according to `writeMode`.
+ *    Portal's write endpoint according to `writeMode`; attachments are uploaded
+ *    first and sent through MCP `write_memory(files)`.
  * 3. Tool — `memory_search`, backed by the Portal's MCP `read_memory`.
+ * 4. Panel — `GET /api/memoryskills/insights` proxies read-only profile,
+ *    short-term, work-memory, personality, permanent-memory and activity data.
  *
  * @module @redbearai/dsh-memoryskills
  */
@@ -20,13 +23,14 @@ import { snapshotConfig, type PluginConfig } from './config.js';
 import { errorText, resolveCredential, type PluginContext } from '@redbearai/dsh-memory-core';
 import { installRecall } from './features/recall.js';
 import { installTools } from './features/tools.js';
-import { installUpdateCheck } from './features/update.js';
 import { installWrite } from './features/write.js';
+import { installPanel } from './features/panel.js';
+import { installActions } from './features/actions.js';
 import { normalizeBaseUrl } from './services/api.js';
 import { createPortalClient } from './services/portal-client.js';
 
 export { Config } from './config.js';
-export { DEFAULT_PORTAL, NAME, TOOL_SEARCH_SWITCHES, UPDATE_PATH, WRITE_MODES } from './constants.js';
+export { ATTACHMENT_MODES, DEFAULT_PORTAL, INSIGHTS_PATH, NAME, TOOL_SEARCH_SWITCHES, WRITE_MODES } from './constants.js';
 
 /** Cordis plugin name; also the `source.kind` of injected messages. */
 export const name = NAME;
@@ -54,15 +58,15 @@ export function apply(ctx: PluginContext, config: PluginConfig): void {
     });
 
     const write = installWrite({ ctx, getConfig: current, client, resolveKey });
-    const tools = installTools({ ctx, getConfig: current, client });
+    const tools = installTools({ ctx, getConfig: current, client, resolveKey });
     installRecall({ ctx, getConfig: current, client, isToolRegistered: tools.isSearchRegistered });
-    const update = installUpdateCheck({ ctx, getConfig: current });
+    installPanel({ ctx, getConfig: current, client, resolveKey });
+    installActions({ ctx, getConfig: current, client, resolveKey });
 
     ctx.on('loader/volatile-update', () => {
         client.reset();
         write.onSettingsChange();
         tools.sync();
-        update.check();
     });
 
     if (!configured(startup)) {

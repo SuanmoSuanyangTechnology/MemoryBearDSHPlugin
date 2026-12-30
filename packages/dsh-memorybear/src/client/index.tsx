@@ -16,7 +16,7 @@ import type { MemoryBearClientContext } from './types.js';
 installStyles();
 
 /** Required client services. */
-export const inject = ['slots', 'locale', 'remote', 'remote.credentials', 'remote.settings', 'configForms'];
+export const inject = ['slots', 'locale', 'remote', 'remote:credentials', 'remote:settings', 'configForms'];
 
 /** Register the dictionaries, the configuration page and the optional memory panel. */
 export function apply(ctx: MemoryBearClientContext): void {

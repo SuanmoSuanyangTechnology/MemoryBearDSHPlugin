@@ -14,13 +14,14 @@ import type { Message, Session } from '@redbearai/dsh-memory-core';
  * current turn and is skipped; per earlier turn the human messages and the
  * final assistant text are kept.
  */
-export function recentContext(session: Session | undefined, max: number): PreferenceContextMessage[] {
+export async function recentContext(session: Session | undefined, max: number): Promise<PreferenceContextMessage[]> {
     const out: PreferenceContextMessage[] = [];
-    if (!max || typeof session?.eventAt !== 'function') return out;
+    if (!max || typeof session?.readEvents !== 'function') return out;
+    const events = await session.readEvents();
     let inCurrent = true;
     let assistantSeen = false;
-    for (let seq = (session.seq ?? 0) - 1; seq >= 0 && out.length < max; seq -= 1) {
-        const event = session.eventAt(seq);
+    for (let index = events.length - 1; index >= 0 && out.length < max; index -= 1) {
+        const event = events[index];
         if (event?.type === 'turn/start') {
             inCurrent = false;
             assistantSeen = false;

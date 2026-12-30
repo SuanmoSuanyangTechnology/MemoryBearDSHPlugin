@@ -69,8 +69,7 @@ export interface SessionEvent {
 export interface Session {
     id: string | number;
     header?: { origin?: string };
-    seq?: number;
-    eventAt(seq: number): SessionEvent | undefined;
+    readEvents(fromSeq?: number, toSeqExclusive?: number): Promise<readonly SessionEvent[]>;
 }
 
 /** Result of the `agent/pre-step` waterfall. */
