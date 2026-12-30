@@ -20,6 +20,7 @@ const packageRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const require = createRequire(import.meta.url);
 const pkg = JSON.parse(await readFile(join(packageRoot, 'package.json'), 'utf8')) as { name: string };
 const libDir = join(packageRoot, 'lib');
+const icon = `data:image/png;base64,${(await readFile(join(packageRoot, 'icon.png'))).toString('base64')}`;
 
 await rm(libDir, { recursive: true, force: true });
 
@@ -52,6 +53,7 @@ const client = await build({
     platform: 'browser',
     target: 'es2022',
     external: ['react', 'react/jsx-runtime'],
+    define: { __MEMORYSKILLS_ICON__: JSON.stringify(icon) },
     write: false,
     sourcemap: false,
     charset: 'utf8',

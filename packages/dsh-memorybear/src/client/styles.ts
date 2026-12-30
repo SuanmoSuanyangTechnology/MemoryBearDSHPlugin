@@ -86,7 +86,11 @@ const CSS = [
 /** Inject the stylesheet once per document. */
 export function installStyles(): void {
     if (typeof document === 'undefined') return;
-    if (document.querySelector(`style[data-plugin-css=${JSON.stringify(STYLE_ID)}]`) !== null) return;
+    const existing = document.querySelector(`style[data-plugin-css=${JSON.stringify(STYLE_ID)}]`);
+    if (existing !== null) {
+        if (existing.textContent !== CSS) existing.textContent = CSS;
+        return;
+    }
     const tag = document.createElement('style');
     tag.dataset.plugin = PKG;
     tag.dataset.pluginCss = STYLE_ID;

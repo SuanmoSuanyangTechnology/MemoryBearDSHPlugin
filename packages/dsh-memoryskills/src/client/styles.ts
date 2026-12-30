@@ -43,6 +43,8 @@ const CSS = [
     '.ms-panel::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l2);border:2px solid transparent;border-radius:999px;background-clip:content-box}',
     '.ms-panel::-webkit-scrollbar-track{background:transparent}',
     '.ms-panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px}',
+    '.ms-panel-brand{display:flex;align-items:center;gap:8px;min-width:0}',
+    '.ms-panel-logo{display:block;width:20px;height:20px;flex:none;border-radius:5px;object-fit:cover}',
     '.ms-panel-title{margin:0;font-size:15px;font-weight:600;line-height:1.35}',
     '.ms-refresh{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer}',
     '.ms-refresh:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}',
@@ -75,10 +77,10 @@ const CSS = [
     '.ms-tile{display:flex;flex-direction:column;gap:2px;min-width:0;padding:9px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:9px;background:var(--dsw-alias-bg-layer-2)}',
     '.ms-tile .ms-sub{line-height:1.3;color:var(--dsw-alias-label-tertiary)}',
     '.ms-tile b{font-size:19px;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums}',
-    '.ms-dim-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}',
-    '.ms-dim{display:flex;flex-direction:column;gap:2px;min-width:0;padding:7px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-2)}',
-    '.ms-dim .ms-sub{font-size:10.5px;line-height:1.3;overflow-wrap:anywhere}',
-    '.ms-dim b{font-size:16px;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-primary)}',
+    '.ms-dim-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:6px}',
+    '.ms-dim{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;padding:6px 9px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-layer-2)}',
+    '.ms-dim .ms-sub{font-size:11.5px;line-height:1.35;overflow-wrap:anywhere;color:var(--dsw-alias-label-secondary)}',
+    '.ms-dim b{font-size:13px;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-primary)}',
     '.ms-bar-row{display:flex;align-items:center;gap:8px;padding:2px 0}',
     '.ms-bar-label{width:76px;flex:none;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary)}',
     '.ms-bar-track{flex:1;height:6px;border-radius:999px;background:var(--dsw-alias-bg-layer-3);overflow:hidden}',
@@ -100,7 +102,7 @@ const CSS = [
     '.ms-panel .ms-input{width:100%;box-sizing:border-box;height:32px;padding:0 9px;border:1px solid var(--dsw-alias-border-l3);border-radius:7px;background:var(--dsw-alias-bg-layer-3);font:inherit;font-size:12px}',
     '.ms-panel .ms-input:focus-visible{outline:none;border-color:var(--dsw-alias-brand-primary)}',
     '.ms-panel select.ms-input{appearance:none;padding-right:28px;cursor:pointer;background-image:linear-gradient(45deg,transparent 50%,var(--dsw-alias-label-tertiary) 50%),linear-gradient(135deg,var(--dsw-alias-label-tertiary) 50%,transparent 50%);background-position:calc(100% - 15px) 14px,calc(100% - 10px) 14px;background-size:5px 5px,5px 5px;background-repeat:no-repeat}',
-    '.ms-panel .ms-empty{margin:0;padding:12px;border:1px dashed var(--dsw-alias-border-l2);border-radius:8px;text-align:center;font-size:12px;color:var(--dsw-alias-label-tertiary)}',
+    '.ms-panel .ms-empty{margin:0;padding:4px 0;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-tertiary)}',
     '.ms-panel .ms-loading{display:flex;align-items:center;gap:8px;padding:6px 2px;color:var(--dsw-alias-label-tertiary)}',
     '.ms-panel .ms-loading::before{content:"";width:12px;height:12px;flex:none;border-radius:50%;border:2px solid var(--dsw-alias-border-l3);border-top-color:var(--dsw-alias-label-secondary);animation:ms-spin .8s linear infinite}',
     '@keyframes ms-spin{to{transform:rotate(360deg)}}',
@@ -114,7 +116,11 @@ const CSS = [
 /** Inject the stylesheet once per document. */
 export function installStyles(): void {
     if (typeof document === 'undefined') return;
-    if (document.querySelector(`style[data-plugin-css=${JSON.stringify(STYLE_ID)}]`) !== null) return;
+    const existing = document.querySelector(`style[data-plugin-css=${JSON.stringify(STYLE_ID)}]`);
+    if (existing !== null) {
+        if (existing.textContent !== CSS) existing.textContent = CSS;
+        return;
+    }
     const tag = document.createElement('style');
     tag.dataset.plugin = PKG;
     tag.dataset.pluginCss = STYLE_ID;
