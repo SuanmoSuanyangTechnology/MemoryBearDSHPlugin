@@ -98,7 +98,6 @@ interface ActivityPage {
 }
 
 type PanelTab = 'overview' | 'short' | 'work' | 'personality' | 'permanent' | 'activity';
-type PanelTone = 'blue' | 'violet' | 'amber' | 'green' | 'rose' | 'cyan' | 'gold' | 'slate';
 
 const TABS: PanelTab[] = ['overview', 'short', 'work', 'personality', 'permanent', 'activity'];
 const OLD_PROFILE_FIELDS = ['alias', 'relations', 'goals', 'core_facts', 'interests', 'traits', 'beliefs_or_stances', 'anchors'] as const;
@@ -174,9 +173,9 @@ async function postAction(action: string, payload: Record<string, unknown> = {})
     return body;
 }
 
-function Section({ title, tone = 'slate', children }: { title: string; t: Translate; tone?: PanelTone; children: ReactNode }): ReactNode {
+function Section({ title, children }: { title: string; t: Translate; children: ReactNode }): ReactNode {
     return (
-        <section className="ms-panel-sec" data-tone={tone}>
+        <section className="ms-panel-sec">
             <h4 className="ms-panel-sec-title">{title}</h4>
             {children}
         </section>
@@ -316,10 +315,10 @@ function OverviewTab({ t, nonce }: { t: Translate; nonce: number }): ReactNode {
         <Gate state={state} t={t}>
             {(data) => (
                 <>
-                    <Section title={t('panelProfile')} tone="blue" t={t}><PartView part={data.profile} t={t}>{(profile) => <ProfileView profile={profile} t={t} />}</PartView></Section>
-                    <Section title={t('panelAboutMe')} tone="violet" t={t}><PartView part={data.summary} t={t}>{(summary) => <SummaryView summary={summary} t={t} />}</PartView></Section>
-                    <Section title={t('panelMemoryInsight')} tone="amber" t={t}><PartView part={data.insight} t={t}>{(insight) => <InsightView insight={insight} t={t} />}</PartView></Section>
-                    <Section title={t('panelInterests')} tone="green" t={t}><PartView part={data.interests} t={t}>{(interests) => <InterestsView interests={interests} t={t} />}</PartView></Section>
+                    <Section title={t('panelProfile')} t={t}><PartView part={data.profile} t={t}>{(profile) => <ProfileView profile={profile} t={t} />}</PartView></Section>
+                    <Section title={t('panelAboutMe')} t={t}><PartView part={data.summary} t={t}>{(summary) => <SummaryView summary={summary} t={t} />}</PartView></Section>
+                    <Section title={t('panelMemoryInsight')} t={t}><PartView part={data.insight} t={t}>{(insight) => <InsightView insight={insight} t={t} />}</PartView></Section>
+                    <Section title={t('panelInterests')} t={t}><PartView part={data.interests} t={t}>{(interests) => <InterestsView interests={interests} t={t} />}</PartView></Section>
                 </>
             )}
         </Gate>
@@ -349,10 +348,10 @@ function ShortTab({ t, nonce }: { t: Translate; nonce: number }): ReactNode {
             <Gate state={state} t={t}>
                 {(data) => (
                     <>
-                        <Section title={t('panelShortTerm')} tone="amber" t={t}>
+                        <Section title={t('panelShortTerm')} t={t}>
                             <PartView part={data.shortTerm} t={t}>{(short) => <ShortTermView data={short} t={t} />}</PartView>
                         </Section>
-                        <Section title={t('panelMemos')} tone="rose" t={t}>
+                        <Section title={t('panelMemos')} t={t}>
                             <PartView part={data.memos} t={t}>{(memos) => <MemosView data={memos} t={t} />}</PartView>
                         </Section>
                     </>
@@ -416,10 +415,10 @@ function WorkTab({ t, nonce }: { t: Translate; nonce: number }): ReactNode {
         <Gate state={state} t={t}>
             {(data) => (
                 <>
-                    <Section title={t('panelWorkSources')} tone="cyan" t={t}>
+                    <Section title={t('panelWorkSources')} t={t}>
                         <PartView part={data.sources} t={t}>{(sources) => <WorkSourcesView sources={sources} t={t} />}</PartView>
                     </Section>
-                    <Section title={t('panelWorkConversations')} tone="blue" t={t}>
+                    <Section title={t('panelWorkConversations')} t={t}>
                         <PartView part={data.conversations} t={t}>{(page) => {
                             const items = page.items ?? [];
                             if (items.length === 0) return <Empty text={t('panelEmpty')} />;
@@ -625,8 +624,8 @@ function PersonalityTab({ t, nonce, onChanged }: { t: Translate; nonce: number; 
         <Gate state={state} t={t}>
             {(data) => (
                 <>
-                    <Section title={t('panelPersonalityRules')} tone="violet" t={t}><PartView part={data.personality} t={t}>{(value) => <PersonalityView data={value} mode="active" t={t} onChanged={onChanged} />}</PartView></Section>
-                    <Section title={t('panelPersonalityPending')} tone="amber" t={t}><PartView part={data.pending} t={t}>{(value) => <PersonalityView data={value} mode="pending" t={t} onChanged={onChanged} />}</PartView></Section>
+                    <Section title={t('panelPersonalityRules')} t={t}><PartView part={data.personality} t={t}>{(value) => <PersonalityView data={value} mode="active" t={t} onChanged={onChanged} />}</PartView></Section>
+                    <Section title={t('panelPersonalityPending')} t={t}><PartView part={data.pending} t={t}>{(value) => <PersonalityView data={value} mode="pending" t={t} onChanged={onChanged} />}</PartView></Section>
                 </>
             )}
         </Gate>
@@ -660,14 +659,14 @@ function PermanentTab({ t, nonce, onChanged }: { t: Translate; nonce: number; on
                 return (
                     <>
                         {error ? <p className="ms-error">{fill(t('panelActionFailed'), { reason: error })}</p> : null}
-                        <Section title={t('panelPermanentQuota')} tone="gold" t={t}>
+                        <Section title={t('panelPermanentQuota')} t={t}>
                             <div className="ms-tiles">
                                 <div className="ms-tile"><span className="ms-sub">{t('panelPermanentUsed')}</span><b>{quota.used ?? 0}</b></div>
                                 <div className="ms-tile"><span className="ms-sub">{t('panelPermanentRemaining')}</span><b>{quota.remaining ?? 0}</b></div>
                                 <div className="ms-tile"><span className="ms-sub">{t('panelPermanentLimit')}</span><b>{quota.permanent_limit ?? 0}</b></div>
                             </div>
                         </Section>
-                        <Section title={t('panelPermanentList')} tone="gold" t={t}>
+                        <Section title={t('panelPermanentList')} t={t}>
                             {items.length === 0 ? <Empty text={t('panelEmpty')} /> : (
                                 <div className="ms-stack">
                                     {items.map((item, index) => {
@@ -700,7 +699,7 @@ function ActivityTab({ t, nonce }: { t: Translate; nonce: number }): ReactNode {
                 const items = data.activity?.items ?? [];
                 if (items.length === 0) return <Empty text={t('panelEmpty')} />;
                 return (
-                    <div className="ms-stack ms-activity-list">
+                    <div className="ms-stack">
                         {items.map((item, index) => (
                             <div className="ms-card ms-activity" key={item.id ?? index}>
                                 <b>{[item.name, item.search_mode].filter(Boolean).join(' · ') || item.query || item.engine_type || item.memory_type || t('panelUntitled')}</b>
