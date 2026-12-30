@@ -143,6 +143,8 @@ interface MessageAttachment {
     name: string;
     kind: string;
     meta: string;
+    url?: string;
+    preview?: 'image' | 'audio' | 'video';
 }
 
 function messageAttachments(item: Record<string, unknown>, t: Translate): MessageAttachment[] {
@@ -157,22 +159,60 @@ function messageAttachments(item: Record<string, unknown>, t: Translate): Messag
         if (!isObject(entry)) continue;
         const name = display(entry.name ?? entry.file_name ?? entry.filename ?? entry.upload_file_id) || t('attach_file');
         const rawType = display(entry.type ?? entry.file_type ?? entry.mime_type ?? '').toLowerCase();
-        const typeBase = rawType.split('/')[0] || 'file';
+        const mimeType = display(entry.file_type ?? entry.mime_type ?? '').toLowerCase();
+        const typeBase = mimeType.split('/')[0] || rawType || 'file';
         const key = `attach_${typeBase}`;
         const label = t(key);
         const kind = label && label !== key ? label : (rawType || t('attach_file'));
         const fileType = display(entry.file_type ?? entry.mime_type);
         const size = formatBytes(entry.size);
+        const urlValue = typeof entry.url === 'string' ? entry.url.trim() : '';
+        const url = /^https?:\/\//i.test(urlValue) ? urlValue : undefined;
+        const preview = typeBase === 'image' || typeBase === 'audio' || typeBase === 'video'
+            ? typeBase
+            : undefined;
         const dedupeKey = `${display(entry.url)}|${display(entry.upload_file_id)}|${name}`;
         if (seen.has(dedupeKey)) continue;
         seen.add(dedupeKey);
-        out.push({ name, kind, meta: [fileType, size].filter(Boolean).join(' · ') });
+        out.push({ name, kind, meta: [fileType, size].filter(Boolean).join(' · '), url, preview });
     }
     const audioUrl = typeof meta.audio_url === 'string' ? meta.audio_url : (typeof item.audio_url === 'string' ? item.audio_url : '');
-    if (audioUrl && !seen.has(audioUrl)) {
-        out.push({ name: t('attach_audio'), kind: t('attach_audio'), meta: '' });
+    const safeAudioUrl = /^https?:\/\//i.test(audioUrl.trim()) ? audioUrl.trim() : undefined;
+    if (safeAudioUrl && !seen.has(safeAudioUrl)) {
+        out.push({ name: t('attach_audio'), kind: t('attach_audio'), meta: '', url: safeAudioUrl, preview: 'audio' });
     }
     return out;
+}
+
+function MessageAttachmentView({ attachment, t }: { attachment: MessageAttachment; t: Translate }): ReactNode {
+    const [previewFailed, setPreviewFailed] = useState(false);
+    const url = attachment.url;
+    const showImage = url && attachment.preview === 'image' && !previewFailed;
+    const showAudio = url && attachment.preview === 'audio' && !previewFailed;
+    const showVideo = url && attachment.preview === 'video' && !previewFailed;
+    return (
+        <div className="ms-attach-wrap">
+            {showImage ? (
+                <a className="ms-attach-preview" href={url} target="_blank" rel="noopener noreferrer" title={attachment.name}>
+                    <img className="ms-attach-image" src={url} alt={attachment.name} loading="lazy" decoding="async" onError={() => setPreviewFailed(true)} />
+                </a>
+            ) : null}
+            {showAudio ? (
+                <audio className="ms-attach-audio" controls preload="metadata" src={url} onError={() => setPreviewFailed(true)} />
+            ) : null}
+            {showVideo ? (
+                <video className="ms-attach-video" controls preload="metadata" src={url} onError={() => setPreviewFailed(true)} />
+            ) : null}
+            <div className="ms-attach">
+                <span className="ms-attach-kind">{attachment.kind}</span>
+                <span className="ms-attach-body">
+                    <span className="ms-attach-name" title={attachment.name}>{attachment.name}</span>
+                    {attachment.meta ? <span className="ms-attach-meta">{attachment.meta}</span> : null}
+                </span>
+                {url ? <a className="ms-attach-open" href={url} target="_blank" rel="noopener noreferrer">{t('panelDownloadAttachment')}</a> : null}
+            </div>
+        </div>
+    );
 }
 
 function useSection<T>(section: string, params: Record<string, string | number | undefined>, nonce: number): SectionState<T> {
@@ -544,13 +584,11 @@ function WorkConversationView({ id, t, nonce }: { id: string; t: Translate; nonc
                                                     {attachments.length > 0 ? (
                                                         <div className="ms-attach-list" role="group" aria-label={t('panelAttachments')}>
                                                             {attachments.map((attachment, attachmentIndex) => (
-                                                                <div className="ms-attach" key={`${attachment.name}-${attachmentIndex}`} title={attachment.name}>
-                                                                    <span className="ms-attach-kind">{attachment.kind}</span>
-                                                                    <span className="ms-attach-body">
-                                                                        <span className="ms-attach-name">{attachment.name}</span>
-                                                                        {attachment.meta ? <span className="ms-attach-meta">{attachment.meta}</span> : null}
-                                                                    </span>
-                                                                </div>
+                                                                <MessageAttachmentView
+                                                                    key={`${attachment.name}-${attachmentIndex}`}
+                                                                    attachment={attachment}
+                                                                    t={t}
+                                                                />
                                                             ))}
                                                         </div>
                                                     ) : null}
