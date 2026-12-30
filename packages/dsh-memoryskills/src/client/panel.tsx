@@ -9,6 +9,8 @@ import { fill, type Translate } from '@redbearai/dsh-memory-core/client';
 import { ACTIONS_PATH, INSIGHTS_PATH, NS, PANEL_ID, PKG } from './constants.js';
 import type { MemorySkillsPanelContext } from './types.js';
 
+declare const __MEMORYSKILLS_ICON__: string;
+
 type Part<T> = { ok: true; data: T } | { ok: false; error: string };
 
 interface PanelBase {
@@ -732,31 +734,29 @@ function PersonalityActiveView({ data, t, nonce, onChanged }: {
     const dimensions = isObject(data.dimensions) ? data.dimensions : undefined;
     const words = personalityWords(data);
     if (!dimensions && words.length === 0) return <Empty text={t('panelEmpty')} />;
+    if (words.length === 0) return <Empty text={t('panelPersonalityNoActive')} />;
+    const total = dimensions ? PERSONALITY_DIMENSIONS.reduce((sum, key) => sum + (Number(dimensions[key]) || 0), 0) : 0;
     return (
         <div className="ms-stack">
-            {dimensions ? (
+            {dimensions && total > 0 ? (
                 <>
                     <span className="ms-sub">{t('panelPersonalityDims')}</span>
                     <PersonalityDimensions dimensions={dimensions} t={t} />
                 </>
             ) : null}
-            {words.length === 0 ? <Empty text={t('panelPersonalityNoActive')} /> : (
-                <>
-                    <span className="ms-sub">{t('panelPersonalityActive')}</span>
-                    {words.map((word) => (
-                        <PersonalityEntryLoader
-                            key={word.id}
-                            entryId={word.id}
-                            word={word.word}
-                            dimension={word.dimension}
-                            mode="active"
-                            t={t}
-                            nonce={nonce}
-                            onChanged={onChanged}
-                        />
-                    ))}
-                </>
-            )}
+            <span className="ms-sub">{t('panelPersonalityActive')}</span>
+            {words.map((word) => (
+                <PersonalityEntryLoader
+                    key={word.id}
+                    entryId={word.id}
+                    word={word.word}
+                    dimension={word.dimension}
+                    mode="active"
+                    t={t}
+                    nonce={nonce}
+                    onChanged={onChanged}
+                />
+            ))}
         </div>
     );
 }
@@ -903,7 +903,10 @@ export function MemoryPanel({ t }: { t: Translate }): ReactNode {
     return (
         <div className="ms-panel">
             <div className="ms-panel-head">
-                <h3 className="ms-panel-title">{t('panelTitle')}</h3>
+                <div className="ms-panel-brand">
+                    <img className="ms-panel-logo" src={__MEMORYSKILLS_ICON__} alt="" aria-hidden="true" />
+                    <h3 className="ms-panel-title">{t('panelTitle')}</h3>
+                </div>
                 <button type="button" className="ms-refresh" onClick={refresh}>{t('panelRefresh')}</button>
             </div>
             <div className="ms-panel-tabs" role="tablist">
