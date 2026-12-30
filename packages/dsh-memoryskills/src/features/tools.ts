@@ -122,7 +122,12 @@ function formatWorkDetail(messages: unknown, detail: unknown, limit: number): st
     if (rows.length > 0) {
         lines.push('Messages:');
         for (const row of rows.slice(0, limit)) {
-            lines.push(`- ${String(row.role ?? '')}: ${clip(String(row.content ?? ''), 400)}`);
+            const meta = asRecord(row.meta_data);
+            const attachments = (Array.isArray(row.files) ? row.files : Array.isArray(meta.files) ? meta.files : [])
+                .map(asRecord)
+                .map((file) => String(file.name ?? file.file_name ?? file.filename ?? file.upload_file_id ?? ''))
+                .filter(Boolean);
+            lines.push(`- ${String(row.role ?? '')}: ${clip(String(row.content ?? ''), 400)}${attachments.length ? ` [attachments: ${attachments.join(', ')}]` : ''}`);
         }
     }
     const summary = ['theme', 'summary', 'question', 'takeaways', 'info_score']

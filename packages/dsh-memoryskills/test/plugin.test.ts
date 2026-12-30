@@ -84,7 +84,7 @@ const server: Server = createServer(async (req, res) => {
                 items: page === 2
                     ? [{ role: 'user', content: '第 2 页消息' }]
                     : [
-                        { role: 'user', content: '上次讨论的发布计划是什么' },
+                        { role: 'user', content: '上次讨论的发布计划是什么', meta_data: { files: [{ type: 'image', name: 'plan.png', file_type: 'image/png', size: 2048 }] } },
                         { role: 'assistant', content: '计划周五发布' },
                     ],
             },
@@ -454,6 +454,7 @@ test('extended tools: memory_short_term and memory_work', async () => {
     assert.match(overview.text, /测试会话/);
     const detail = await workTool.execute({ conversation_id: 'c1', limit: 5 }, exec) as { text: string };
     assert.match(detail.text, /上次讨论的发布计划是什么/);
+    assert.match(detail.text, /\[attachments: plan\.png\]/);
     assert.match(detail.text, /theme: 发布计划/);
     const disabled = fakeHost({ tool: false });
     assert.equal(disabled.tools.size, 0);

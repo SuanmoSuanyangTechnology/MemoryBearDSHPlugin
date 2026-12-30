@@ -131,6 +131,50 @@ function formatDate(value: unknown): string {
     return value === null || value === undefined ? '' : String(value);
 }
 
+function formatBytes(value: unknown): string {
+    const number = Number(value);
+    if (!Number.isFinite(number) || number <= 0) return '';
+    if (number < 1024) return `${Math.round(number)} B`;
+    if (number < 1024 * 1024) return `${(number / 1024).toFixed(number < 10 * 1024 ? 1 : 0)} KB`;
+    return `${(number / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+interface MessageAttachment {
+    name: string;
+    kind: string;
+    meta: string;
+}
+
+function messageAttachments(item: Record<string, unknown>, t: Translate): MessageAttachment[] {
+    const meta = isObject(item.meta_data) ? item.meta_data : {};
+    const raw: unknown[] = [];
+    for (const source of [item.files, item.attachments, meta.files, meta.attachments]) {
+        if (Array.isArray(source)) raw.push(...source);
+    }
+    const out: MessageAttachment[] = [];
+    const seen = new Set<string>();
+    for (const entry of raw) {
+        if (!isObject(entry)) continue;
+        const name = display(entry.name ?? entry.file_name ?? entry.filename ?? entry.upload_file_id) || t('attach_file');
+        const rawType = display(entry.type ?? entry.file_type ?? entry.mime_type ?? '').toLowerCase();
+        const typeBase = rawType.split('/')[0] || 'file';
+        const key = `attach_${typeBase}`;
+        const label = t(key);
+        const kind = label && label !== key ? label : (rawType || t('attach_file'));
+        const fileType = display(entry.file_type ?? entry.mime_type);
+        const size = formatBytes(entry.size);
+        const dedupeKey = `${display(entry.url)}|${display(entry.upload_file_id)}|${name}`;
+        if (seen.has(dedupeKey)) continue;
+        seen.add(dedupeKey);
+        out.push({ name, kind, meta: [fileType, size].filter(Boolean).join(' · ') });
+    }
+    const audioUrl = typeof meta.audio_url === 'string' ? meta.audio_url : (typeof item.audio_url === 'string' ? item.audio_url : '');
+    if (audioUrl && !seen.has(audioUrl)) {
+        out.push({ name: t('attach_audio'), kind: t('attach_audio'), meta: '' });
+    }
+    return out;
+}
+
 function useSection<T>(section: string, params: Record<string, string | number | undefined>, nonce: number): SectionState<T> {
     const [state, setState] = useState<SectionState<T>>({ loading: true });
     const queryKey = JSON.stringify({ section, params });
@@ -492,10 +536,24 @@ function WorkConversationView({ id, t, nonce }: { id: string; t: Translate; nonc
                                         {messages.map((message, index) => {
                                             const item = isObject(message) ? message : {};
                                             const role = String(item.role ?? '');
+                                            const attachments = messageAttachments(item, t);
                                             return (
                                                 <div className="ms-message" key={index} data-role={role}>
                                                     <span className="ms-msg-role">{role}</span>
-                                                    <span>{display(item.content)}</span>
+                                                    {String(item.content ?? '') ? <span>{display(item.content)}</span> : null}
+                                                    {attachments.length > 0 ? (
+                                                        <div className="ms-attach-list" role="group" aria-label={t('panelAttachments')}>
+                                                            {attachments.map((attachment, attachmentIndex) => (
+                                                                <div className="ms-attach" key={`${attachment.name}-${attachmentIndex}`} title={attachment.name}>
+                                                                    <span className="ms-attach-kind">{attachment.kind}</span>
+                                                                    <span className="ms-attach-body">
+                                                                        <span className="ms-attach-name">{attachment.name}</span>
+                                                                        {attachment.meta ? <span className="ms-attach-meta">{attachment.meta}</span> : null}
+                                                                    </span>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    ) : null}
                                                 </div>
                                             );
                                         })}
