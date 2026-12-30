@@ -102,6 +102,7 @@ type PanelTab = 'overview' | 'short' | 'work' | 'personality' | 'permanent' | 'a
 const TABS: PanelTab[] = ['overview', 'short', 'work', 'personality', 'permanent', 'activity'];
 const OLD_PROFILE_FIELDS = ['alias', 'relations', 'goals', 'core_facts', 'interests', 'traits', 'beliefs_or_stances', 'anchors'] as const;
 const NEW_PROFILE_FIELDS = ['name', 'age', 'from', 'residence', 'education', 'occupation', 'family', 'religion_or_politics', 'health', 'person', 'group', 'object', 'pet'] as const;
+const PERSONALITY_DIMENSIONS = ['expression', 'judgment', 'collaboration', 'emotion_response', 'relationship_boundary', 'commitment_habit'] as const;
 
 function isObject(value: unknown): value is Record<string, unknown> {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -527,6 +528,61 @@ function entriesOf(data: unknown): Array<Record<string, unknown>> {
     return [];
 }
 
+interface PersonalityWord {
+    id: string;
+    word: string;
+    dimension: string;
+}
+
+function personalityWords(data: unknown): PersonalityWord[] {
+    if (!isObject(data) || !Array.isArray(data.words)) return [];
+    const out: PersonalityWord[] = [];
+    for (const item of data.words) {
+        if (!isObject(item)) continue;
+        const id = typeof item.id === 'string' ? item.id : typeof item.entry_id === 'string' ? item.entry_id : '';
+        if (!id) continue;
+        out.push({
+            id,
+            word: typeof item.word === 'string' ? item.word : '',
+            dimension: typeof item.dimension === 'string' ? item.dimension : '',
+        });
+    }
+    return out;
+}
+
+function dimensionLabel(t: Translate, dimension: string): string {
+    if (!dimension) return '';
+    const key = `pd_${dimension}`;
+    const label = t(key);
+    return label && label !== key ? label : dimension.replace(/_/g, ' ');
+}
+
+function PersonalityDimensions({ dimensions, t }: { dimensions: Record<string, unknown>; t: Translate }): ReactNode {
+    return (
+        <div className="ms-dim-grid">
+            {PERSONALITY_DIMENSIONS.map((key) => (
+                <div className="ms-dim" key={key}>
+                    <span className="ms-sub">{dimensionLabel(t, key)}</span>
+                    <b>{Number(dimensions[key]) || 0}</b>
+                </div>
+            ))}
+        </div>
+    );
+}
+
+function normalizedPersonalityEntry(detail: Record<string, unknown>, entryId: string, batchId?: string): Record<string, unknown> {
+    const id = typeof detail.id === 'string' && detail.id
+        ? detail.id
+        : typeof detail.entry_id === 'string' && detail.entry_id
+            ? detail.entry_id
+            : entryId;
+    return {
+        ...detail,
+        id,
+        ...(batchId ? { batch_id: typeof detail.batch_id === 'string' && detail.batch_id ? detail.batch_id : batchId } : {}),
+    };
+}
+
 function PersonalityEntry({
     entry, mode, t, onChanged,
 }: {
@@ -555,9 +611,16 @@ function PersonalityEntry({
     };
     const deleted = entry.status === 'deleted' || entry.deleted === true;
     const pending = mode === 'pending';
+    const dimension = display(entry.dimension);
     return (
         <div className="ms-card" data-deleted={deleted ? 'true' : undefined}>
-            <b>{[entry.dimension, entry.word].filter(Boolean).join(' · ') || String(entry.name ?? t('panelUntitled'))}</b>
+            <b>{[dimension ? dimensionLabel(t, dimension) : '', entry.word].filter(Boolean).join(' · ') || String(entry.name ?? t('panelUntitled'))}</b>
+            {entry.formation_basis ? (
+                <div className="ms-kv">
+                    <span className="ms-sub">{t('panelFormationBasis')}</span>
+                    <span>{display(entry.formation_basis)}</span>
+                </div>
+            ) : null}
             <label className="ms-kv">
                 <span className="ms-sub">{t('panelRule')}</span>
                 <input className="ms-input" value={rule} disabled={busy} onChange={(event) => setRule(event.target.value)} />
@@ -596,10 +659,63 @@ function PersonalityEntry({
     );
 }
 
-function PersonalityView({ data, mode, t, onChanged }: {
-    data: unknown;
+function PersonalityEntryLoader({
+    entryId, batchId, word, dimension, mode, t, nonce, onChanged,
+}: {
+    entryId: string;
+    batchId?: string;
+    word: string;
+    dimension: string;
     mode: 'active' | 'pending';
     t: Translate;
+    nonce: number;
+    onChanged: () => void;
+}): ReactNode {
+    const section = mode === 'pending' ? 'personality-pending-entry' : 'personality-entry';
+    const params = mode === 'pending' ? { entry_id: entryId, batch_id: batchId ?? '' } : { entry_id: entryId };
+    const state = useSection<{ entry?: Part<Record<string, unknown>> }>(section, params, nonce);
+    const heading = [dimension ? dimensionLabel(t, dimension) : '', word].filter(Boolean).join(' · ') || t('panelUntitled');
+    if (state.loading) {
+        return <div className="ms-card"><b>{heading}</b><p className="ms-hint ms-loading">{t('panelLoading')}</p></div>;
+    }
+    if (state.disabled) {
+        return <div className="ms-card"><b>{heading}</b><p className="ms-hint ms-empty">{t('panelDisabled')}</p></div>;
+    }
+    if (state.error) {
+        return <div className="ms-card"><b>{heading}</b><p className="ms-error">{fill(t('panelPartFailed'), { reason: state.error })}</p></div>;
+    }
+    if (state.data?.configured === false) {
+        return (
+            <div className="ms-card">
+                <b>{heading}</b>
+                <p className="ms-hint ms-empty">{fill(t('panelUnconfigured'), { missing: (state.data.missing ?? []).join(', ') || 'unknown' })}</p>
+            </div>
+        );
+    }
+    const part = state.data?.entry;
+    if (!part || !part.ok) {
+        return (
+            <div className="ms-card">
+                <b>{heading}</b>
+                <p className="ms-error">{fill(t('panelPartFailed'), { reason: part?.error ?? t('panelEmpty') })}</p>
+            </div>
+        );
+    }
+    return (
+        <PersonalityEntry
+            key={`${entryId}-${nonce}`}
+            entry={normalizedPersonalityEntry(part.data, entryId, mode === 'pending' ? batchId : undefined)}
+            mode={mode}
+            t={t}
+            onChanged={onChanged}
+        />
+    );
+}
+
+function PersonalityActiveView({ data, t, nonce, onChanged }: {
+    data: unknown;
+    t: Translate;
+    nonce: number;
     onChanged: () => void;
 }): ReactNode {
     const entries = entriesOf(data);
@@ -607,15 +723,80 @@ function PersonalityView({ data, mode, t, onChanged }: {
         return (
             <div className="ms-stack">
                 {entries.map((entry, index) => (
-                    <PersonalityEntry key={String(entry.id ?? index)} entry={entry} mode={mode} t={t} onChanged={onChanged} />
+                    <PersonalityEntry key={String(entry.id ?? index)} entry={entry} mode="active" t={t} onChanged={onChanged} />
                 ))}
             </div>
         );
     }
-    if (isObject(data) && Object.keys(data).length > 0) {
-        return <pre className="ms-pre">{JSON.stringify(data, null, 2).slice(0, 2000)}</pre>;
+    if (!isObject(data)) return <Empty text={t('panelEmpty')} />;
+    const dimensions = isObject(data.dimensions) ? data.dimensions : undefined;
+    const words = personalityWords(data);
+    if (!dimensions && words.length === 0) return <Empty text={t('panelEmpty')} />;
+    return (
+        <div className="ms-stack">
+            {dimensions ? (
+                <>
+                    <span className="ms-sub">{t('panelPersonalityDims')}</span>
+                    <PersonalityDimensions dimensions={dimensions} t={t} />
+                </>
+            ) : null}
+            {words.length === 0 ? <Empty text={t('panelPersonalityNoActive')} /> : (
+                <>
+                    <span className="ms-sub">{t('panelPersonalityActive')}</span>
+                    {words.map((word) => (
+                        <PersonalityEntryLoader
+                            key={word.id}
+                            entryId={word.id}
+                            word={word.word}
+                            dimension={word.dimension}
+                            mode="active"
+                            t={t}
+                            nonce={nonce}
+                            onChanged={onChanged}
+                        />
+                    ))}
+                </>
+            )}
+        </div>
+    );
+}
+
+function PersonalityPendingView({ data, t, nonce, onChanged }: {
+    data: unknown;
+    t: Translate;
+    nonce: number;
+    onChanged: () => void;
+}): ReactNode {
+    const entries = entriesOf(data);
+    if (entries.length > 0) {
+        return (
+            <div className="ms-stack">
+                {entries.map((entry, index) => (
+                    <PersonalityEntry key={String(entry.id ?? index)} entry={entry} mode="pending" t={t} onChanged={onChanged} />
+                ))}
+            </div>
+        );
     }
-    return <Empty text={t('panelEmpty')} />;
+    const words = personalityWords(data);
+    const batchId = isObject(data) && typeof data.batch_id === 'string' ? data.batch_id : '';
+    if (words.length === 0 || !batchId) return <Empty text={t('panelPersonalityNoPending')} />;
+    return (
+        <div className="ms-stack">
+            {words.map((word) => (
+                <PersonalityEntryLoader
+                    key={word.id}
+                    entryId={word.id}
+                    batchId={batchId}
+                    word={word.word}
+                    dimension={word.dimension}
+                    mode="pending"
+                    t={t}
+                    nonce={nonce}
+                    onChanged={onChanged}
+                />
+            ))}
+        </div>
+    );
 }
 
 function PersonalityTab({ t, nonce, onChanged }: { t: Translate; nonce: number; onChanged: () => void }): ReactNode {
@@ -624,8 +805,8 @@ function PersonalityTab({ t, nonce, onChanged }: { t: Translate; nonce: number; 
         <Gate state={state} t={t}>
             {(data) => (
                 <>
-                    <Section title={t('panelPersonalityRules')} t={t}><PartView part={data.personality} t={t}>{(value) => <PersonalityView data={value} mode="active" t={t} onChanged={onChanged} />}</PartView></Section>
-                    <Section title={t('panelPersonalityPending')} t={t}><PartView part={data.pending} t={t}>{(value) => <PersonalityView data={value} mode="pending" t={t} onChanged={onChanged} />}</PartView></Section>
+                    <Section title={t('panelPersonalityRules')} t={t}><PartView part={data.personality} t={t}>{(value) => <PersonalityActiveView data={value} t={t} nonce={nonce} onChanged={onChanged} />}</PartView></Section>
+                    <Section title={t('panelPersonalityPending')} t={t}><PartView part={data.pending} t={t}>{(value) => <PersonalityPendingView data={value} t={t} nonce={nonce} onChanged={onChanged} />}</PartView></Section>
                 </>
             )}
         </Gate>

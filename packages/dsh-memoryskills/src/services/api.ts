@@ -140,6 +140,16 @@ export function getRequest(path: string, query?: QueryParams, headers?: Record<s
     return { method: 'GET', path, query, headers };
 }
 
+/** GET path for one active AI personality entry. */
+export function personalityEntryPath(entryId: string): string {
+    return `${API_PATHS.personality}/entries/${encodeURIComponent(entryId)}`;
+}
+
+/** GET path for one pending AI personality entry (needs a `batch_id` query). */
+export function pendingPersonalityEntryPath(entryId: string): string {
+    return `${API_PATHS.pendingPersonality}/entries/${encodeURIComponent(entryId)}`;
+}
+
 /** Send a JSON mutation request to a Portal endpoint. */
 export function mutateRequest(
     method: 'POST' | 'PATCH' | 'DELETE',

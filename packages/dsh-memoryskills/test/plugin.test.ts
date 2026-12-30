@@ -96,6 +96,50 @@ const server: Server = createServer(async (req, res) => {
         }));
         return;
     }
+    if (req.method === 'GET' && req.url?.startsWith(API_PATHS.personality)) {
+        const url = req.url;
+        if (url.includes('/pending/entries/')) {
+            res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+                code: 'OK', msg: 'OK', data: {
+                    end_user_id: 'u-1', batch_id: 'batch-1', entry_id: '22222222-2222-2222-2222-222222222222',
+                    word: '直接', dimension: 'judgment', ai_interaction_rule: '直接指出问题',
+                    applicable_scope: '代码评审', formation_basis: '用户偏好', user_preferences: [], metadata: [],
+                    generated_at: 1700000000000, expires_at: null,
+                },
+            }));
+            return;
+        }
+        if (url.includes('/entries/')) {
+            res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+                code: 'OK', msg: 'OK', data: {
+                    id: '11111111-1111-1111-1111-111111111111', end_user_id: 'u-1', word: '温和',
+                    dimension: 'expression', ai_interaction_rule: '先复述需求再给建议',
+                    applicable_scope: '所有对话', formation_basis: '用户偏好', user_preferences: [], metadata: [],
+                    updated_at: 1700000000000,
+                },
+            }));
+            return;
+        }
+        if (url.startsWith(API_PATHS.pendingPersonality)) {
+            res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+                code: 'OK', msg: 'OK', data: {
+                    end_user_id: 'u-1', workspace_id: 'w-1', batch_id: 'batch-1',
+                    generated_at: 1700000000000, expires_at: null,
+                    words: [{ entry_id: '22222222-2222-2222-2222-222222222222', word: '直接', dimension: 'judgment' }],
+                    remaining_count: 1,
+                },
+            }));
+            return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+            code: 'OK', msg: 'OK', data: {
+                end_user_id: 'u-1',
+                words: [{ id: '11111111-1111-1111-1111-111111111111', word: '温和', dimension: 'expression' }],
+                dimensions: { expression: 1, judgment: 0, collaboration: 0, emotion_response: 0, relationship_boundary: 0, commitment_habit: 0 },
+            },
+        }));
+        return;
+    }
     const body = raw ? JSON.parse(raw) as Record<string, any> : {};
     if (req.url?.startsWith(API_PATHS.personality) || req.url?.startsWith(API_PATHS.permanentMemories)) {
         log.actions.push({ method: req.method ?? '', url: req.url, body: raw ? JSON.parse(raw) : undefined });
@@ -371,6 +415,20 @@ test('panel route: quota and work sections work; panel=false disables panel sect
     assert.equal(work.conversations.ok, true);
     assert.equal(work.conversations.data.items[0].title, '测试会话');
     assert.equal(work.sources.data[1].source, 'mcp');
+    const personality = await (await route.fetch(new Request('http://127.0.0.1/x?section=personality'))).json() as any;
+    assert.equal(personality.personality.ok, true);
+    assert.equal(personality.personality.data.words[0].word, '温和');
+    assert.equal(personality.personality.data.dimensions.expression, 1);
+    assert.equal(personality.pending.data.batch_id, 'batch-1');
+    const entryId = '11111111-1111-1111-1111-111111111111';
+    const entry = await (await route.fetch(new Request(`http://127.0.0.1/x?section=personality-entry&entry_id=${entryId}`))).json() as any;
+    assert.equal(entry.entry.ok, true);
+    assert.equal(entry.entry.data.ai_interaction_rule, '先复述需求再给建议');
+    const pendingEntryId = '22222222-2222-2222-2222-222222222222';
+    const pendingEntry = await (await route.fetch(new Request(`http://127.0.0.1/x?section=personality-pending-entry&entry_id=${pendingEntryId}&batch_id=batch-1`))).json() as any;
+    assert.equal(pendingEntry.entry.ok, true);
+    assert.equal(pendingEntry.entry.data.ai_interaction_rule, '直接指出问题');
+    assert.equal((await route.fetch(new Request('http://127.0.0.1/x?section=personality-entry&entry_id=bad'))).status, 400);
     const disabled = fakeHost({ panel: false }, { connection: true });
     const res = await disabled.route(INSIGHTS_PATH)!.fetch(new Request('http://127.0.0.1/x?section=overview'));
     assert.equal(res.status, 404);
