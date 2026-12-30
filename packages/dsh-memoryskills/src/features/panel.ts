@@ -9,7 +9,7 @@
  */
 import { INSIGHTS_PATH, NAME } from '../constants.js';
 import type { ConfigSnapshot } from '../config.js';
-import { API_PATHS } from '../services/api.js';
+import { API_PATHS, pendingPersonalityEntryPath, personalityEntryPath } from '../services/api.js';
 import type { PortalClient } from '../services/portal-client.js';
 import { errorText, type PluginContext } from '@redbearai/dsh-memory-core';
 
@@ -21,6 +21,7 @@ export interface PanelDeps {
 }
 
 type Part<T> = { ok: true; data: T } | { ok: false; error: string };
+const UUID_PATTERN = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
 async function part<T>(promise: Promise<T>): Promise<Part<T>> {
     try {
@@ -152,6 +153,24 @@ export function installPanel({ ctx, getConfig, client, resolveKey }: PanelDeps):
                                 part(get(API_PATHS.pendingPersonality, { headers: langHeader, timeoutMs })),
                             ]);
                             return json(200, { configured: true, section, personality, pending });
+                        }
+                        case 'personality-entry': {
+                            const entryId = params.get('entry_id') ?? '';
+                            if (!UUID_PATTERN.test(entryId)) return json(400, { error: 'invalid entry_id' });
+                            const entry = await part(get(personalityEntryPath(entryId), { headers: langHeader, timeoutMs }));
+                            return json(200, { configured: true, section, entry });
+                        }
+                        case 'personality-pending-entry': {
+                            const entryId = params.get('entry_id') ?? '';
+                            const batchId = params.get('batch_id') ?? '';
+                            if (!UUID_PATTERN.test(entryId)) return json(400, { error: 'invalid entry_id' });
+                            if (!batchId || batchId.length > 128) return json(400, { error: 'invalid batch_id' });
+                            const entry = await part(get(pendingPersonalityEntryPath(entryId), {
+                                query: { batch_id: batchId },
+                                headers: langHeader,
+                                timeoutMs,
+                            }));
+                            return json(200, { configured: true, section, entry });
                         }
                         case 'permanent': {
                             const page = intParam(params, 'page', 1, Number.MAX_SAFE_INTEGER);
